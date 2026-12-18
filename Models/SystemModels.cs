@@ -195,6 +195,7 @@ public class UpdateCandidate : INotifyPropertyChanged
     public string Description { get; set; } = "";
     public string Source { get; set; } = "Windows Update (Resmi)";
     public string? WingetId { get; set; }
+    public string OfficialDownloadUrl { get; set; } = "";
 
     public string SizeText => SizeMb > 0 ? $"{SizeMb:F1} MB" : "-";
 
@@ -266,7 +267,8 @@ public record InstallFailureDetail(
     string Category,
     string Stage,
     string Reason,
-    string RecommendedAction);
+    string RecommendedAction,
+    string OfficialDownloadUrl = "");
 
 public record InstallBatchResult(
     int Succeeded,

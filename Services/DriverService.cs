@@ -613,10 +613,12 @@ try {
                 {
                     failed++;
                     var (reason, action) = DiagnoseFailure("Güvenlik", "İmza Güncelleme", defCmd.StandardOutput, defCmd.StandardError, defCmd.TimedOut);
+                    var officialUrl = "https://www.microsoft.com/en-us/wdsi/defenderupdates";
+                    item.OfficialDownloadUrl = officialUrl;
                     item.InstallStatus = "Hata";
                     item.FailureReason = reason;
                     item.RecommendedAction = action;
-                    failures.Add(new InstallFailureDetail(item.Title, "Güvenlik", "İmza Güncelleme", reason, action));
+                    failures.Add(new InstallFailureDetail(item.Title, "Güvenlik", "İmza Güncelleme", reason, action, officialUrl));
                 }
                 continue;
             }
@@ -666,11 +668,13 @@ Write-Output ""DL:$($dlRes.ResultCode):HR:$hex""
                 {
                     failed++;
                     var (reason, action) = DiagnoseFailure(item.Category, "İndirme", dlOut, dlCmd.StandardError.Trim(), dlCmd.TimedOut);
+                    var officialUrl = await ResolveOfficialDownloadUrlAsync(item, ct);
+                    item.OfficialDownloadUrl = officialUrl;
                     item.InstallStatus = "İndirme Hatası";
                     item.FailureReason = reason;
                     item.RecommendedAction = action;
-                    failures.Add(new InstallFailureDetail(item.Title, item.Category, "İndirme", reason, action));
-                    audit.Log("Güncelleme İndirme", $"İndirilemedi: {item.Title}", "Hata", $"{reason} | Öneri: {action}");
+                    failures.Add(new InstallFailureDetail(item.Title, item.Category, "İndirme", reason, action, officialUrl));
+                    audit.Log("Güncelleme İndirme", $"İndirilemedi: {item.Title}", "Hata", $"{reason} | Resmi Link: {officialUrl}");
                     continue;
                 }
 
@@ -737,11 +741,13 @@ Write-Output ""RESULT:$($res.ResultCode):REBOOT:$($res.RebootRequired):HR:$hex""
                 {
                     failed++;
                     var (reason, action) = DiagnoseFailure(item.Category, "Kurulum", instOut, instCmd.StandardError.Trim(), instCmd.TimedOut);
+                    var officialUrl = await ResolveOfficialDownloadUrlAsync(item, ct);
+                    item.OfficialDownloadUrl = officialUrl;
                     item.InstallStatus = "Kurulum Hatası";
                     item.FailureReason = reason;
                     item.RecommendedAction = action;
-                    failures.Add(new InstallFailureDetail(item.Title, item.Category, "Kurulum", reason, action));
-                    audit.Log("Güncelleme Kurulum", $"Kurulamadı: {item.Title}", "Hata", $"{reason} | Öneri: {action}");
+                    failures.Add(new InstallFailureDetail(item.Title, item.Category, "Kurulum", reason, action, officialUrl));
+                    audit.Log("Güncelleme Kurulum", $"Kurulamadı: {item.Title}", "Hata", $"{reason} | Resmi Link: {officialUrl}");
                 }
             }
             else if (item.Category == "Uygulama" && !string.IsNullOrWhiteSpace(item.WingetId))
@@ -775,11 +781,13 @@ Write-Output ""RESULT:$($res.ResultCode):REBOOT:$($res.RebootRequired):HR:$hex""
                 {
                     failed++;
                     var (reason, action) = DiagnoseFailure("Uygulama", "İndirme/Kurulum", cmd.StandardOutput.Trim(), cmd.StandardError.Trim(), cmd.TimedOut);
+                    var officialUrl = await ResolveOfficialDownloadUrlAsync(item, ct);
+                    item.OfficialDownloadUrl = officialUrl;
                     item.InstallStatus = "Hata";
                     item.FailureReason = reason;
                     item.RecommendedAction = action;
-                    failures.Add(new InstallFailureDetail(item.Title, "Uygulama", "İndirme/Kurulum", reason, action));
-                    audit.Log("Uygulama Güncelleme", $"{item.Title} güncellenemedi", "Hata", $"{reason} | Öneri: {action}");
+                    failures.Add(new InstallFailureDetail(item.Title, "Uygulama", "İndirme/Kurulum", reason, action, officialUrl));
+                    audit.Log("Uygulama Güncelleme", $"{item.Title} güncellenemedi", "Hata", $"{reason} | Resmi Link: {officialUrl}");
                 }
             }
 
@@ -884,6 +892,91 @@ Write-Output ""RESULT:$($res.ResultCode):REBOOT:$($res.RebootRequired):HR:$hex""
         var shortErr = combined.Length > 110 ? combined[..110] + "..." : (string.IsNullOrWhiteSpace(combined) ? "Bilinmeyen hata kodu" : combined);
         return ($"{stage} başarısız oldu ({shortErr}).",
                 "Bilgisayarı yeniden başlatıp tekrar deneyin; devam ederse resmi üretici sitesinden veya Microsoft Kataloğundan manuel kurun.");
+    }
+
+    /// <summary>
+    /// Resolves the official vendor website, Winget package homepage/installer URL, or Microsoft Update Catalog page
+    /// so failed updates can be downloaded directly from their official source in one click.
+    /// </summary>
+    public async Task<string> ResolveOfficialDownloadUrlAsync(UpdateCandidate item, CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(item.OfficialDownloadUrl))
+            return item.OfficialDownloadUrl;
+
+        // 1. Winget apps: query official package metadata for Homepage / Installer Url
+        if (item.Category == "Uygulama" && !string.IsNullOrWhiteSpace(item.WingetId))
+        {
+            try
+            {
+                var cmd = await SafeCommandRunner.RunProcessAsync(
+                    "winget",
+                    ["show", "--id", item.WingetId, "--exact", "--accept-source-agreements", "--disable-interactivity"],
+                    12000,
+                    ct);
+
+                if (cmd.Success && !string.IsNullOrWhiteSpace(cmd.StandardOutput))
+                {
+                    string? homepage = null;
+                    string? installerUrl = null;
+                    foreach (var line in cmd.StandardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var trimmed = line.Trim();
+                        var urlMatch = Regex.Match(trimmed, @"https://\S+", RegexOptions.IgnoreCase);
+                        if (!urlMatch.Success) continue;
+
+                        if (trimmed.StartsWith("Installer Url", StringComparison.OrdinalIgnoreCase) ||
+                            trimmed.StartsWith("Yükleyici URL", StringComparison.OrdinalIgnoreCase))
+                        {
+                            installerUrl ??= urlMatch.Value.TrimEnd(')', '.', ',');
+                        }
+                        else if (trimmed.StartsWith("Homepage", StringComparison.OrdinalIgnoreCase) ||
+                                 trimmed.StartsWith("Ana Sayfa", StringComparison.OrdinalIgnoreCase) ||
+                                 trimmed.StartsWith("Publisher Url", StringComparison.OrdinalIgnoreCase))
+                        {
+                            homepage ??= urlMatch.Value.TrimEnd(')', '.', ',');
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(homepage)) return homepage;
+                    if (!string.IsNullOrWhiteSpace(installerUrl)) return installerUrl;
+                }
+            }
+            catch { }
+
+            return $"https://winstall.app/apps/{Uri.EscapeDataString(item.WingetId)}";
+        }
+
+        // 2. Security / Defender updates
+        if (item.Category == "Güvenlik")
+            return "https://www.microsoft.com/en-us/wdsi/defenderupdates";
+
+        // 3. Driver updates: match official hardware vendor portals first, then Microsoft Update Catalog
+        var text = $"{item.Manufacturer} {item.Title}".ToLowerInvariant();
+        if (text.Contains("nvidia") || text.Contains("geforce") || text.Contains("rtx") || text.Contains("gtx"))
+            return "https://www.nvidia.com/drivers/";
+        if (text.Contains("amd") || text.Contains("radeon") || text.Contains("ryzen"))
+            return "https://www.amd.com/en/support/download/drivers.html";
+        if (text.Contains("intel"))
+            return "https://www.intel.com/content/www/us/en/download-center/home.html";
+        if (text.Contains("realtek"))
+            return "https://www.realtek.com/Download/Index?cate_id=193";
+        if (text.Contains("monster"))
+            return "https://www.monsternotebook.com.tr/suruculer/";
+        if (text.Contains("asus"))
+            return "https://www.asus.com/support/download-center/";
+        if (text.Contains("lenovo"))
+            return "https://pcsupport.lenovo.com/";
+        if (text.Contains("dell"))
+            return "https://www.dell.com/support/home/";
+        if (text.Contains("hp ") || text.Contains("hewlett"))
+            return "https://support.hp.com/drivers";
+        if (text.Contains("msi"))
+            return "https://www.msi.com/support/download/";
+
+        // Extract KB number if Windows update, otherwise search Microsoft Update Catalog by title
+        var kbMatch = Regex.Match(item.Title, @"KB\d{6,8}", RegexOptions.IgnoreCase);
+        var query = kbMatch.Success ? kbMatch.Value : item.Title;
+        return "https://www.catalog.update.microsoft.com/Search.aspx?q=" + Uri.EscapeDataString(query);
     }
 
     private static List<DriverStorePackage> ParsePnpUtilEnumDrivers(string output)

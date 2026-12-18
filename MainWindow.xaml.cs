@@ -1283,17 +1283,77 @@ public partial class MainWindow : Window
             result.NotificationText,
             result.Failed > 0 ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
 
-        System.Windows.MessageBox.Show(
-            result.SummaryMessage,
-            "AegisCore Pro — Kurulum Sonucu & Çözüm Rehberi",
-            MessageBoxButton.OK,
-            result.Failed > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
-
-        // Only auto-rescan if everything succeeded; if there were failures, keep the failure reasons visible in the table!
-        if (result.Failed == 0)
+        if (result.Failed > 0)
         {
+            var openPrompt = System.Windows.MessageBox.Show(
+                result.SummaryMessage +
+                $"\n\nGüncellenemeyen {result.Failed} öğenin en güncel sürümünü doğrudan resmi web sitelerinden indirmeniz için sayfaları şimdi tarayıcıda açmak ister misiniz?",
+                "AegisCore Pro — Kurulum Sonucu & Resmi İndirme Yönlendirmesi",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+
+            if (openPrompt == MessageBoxResult.Yes)
+            {
+                var urls = result.Failures
+                    .Select(f => f.OfficialDownloadUrl)
+                    .Where(u => !string.IsNullOrWhiteSpace(u) && u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(5)
+                    .ToList();
+
+                foreach (var url in urls)
+                {
+                    Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+                }
+                _audit.Log("Resmi İndirme", $"{urls.Count} resmi üretici/uygulama indirme sayfası tarayıcıda açıldı", "Bilgi");
+            }
+        }
+        else
+        {
+            System.Windows.MessageBox.Show(
+                result.SummaryMessage,
+                "AegisCore Pro — Kurulum Sonucu",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
             await RunFullScanAsync(false);
         }
+    }
+
+    private async void OpenFailedOrSelectedOfficialSite_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = new List<UpdateCandidate>();
+        if (UpdatesGrid.SelectedItem is UpdateCandidate focused)
+        {
+            targets.Add(focused);
+        }
+        else
+        {
+            // Prefer failed items first; if none failed, use checked items
+            var failedItems = _allUpdates.Where(u => u.InstallStatus.Contains("Hata", StringComparison.OrdinalIgnoreCase)).ToList();
+            targets = failedItems.Count > 0 ? failedItems : _allUpdates.Where(u => u.IsSelected).ToList();
+        }
+
+        if (targets.Count == 0)
+        {
+            System.Windows.MessageBox.Show("Lütfen resmi indirme sayfasını açmak istediğiniz bir güncelleme satırını seçin.",
+                "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        HeaderStatusText.Text = "Resmi üretici/uygulama indirme bağlantıları çözümleniyor...";
+        var openedUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in targets.Take(5))
+        {
+            var url = await _driverService.ResolveOfficialDownloadUrlAsync(item);
+            item.OfficialDownloadUrl = url;
+            if (!string.IsNullOrWhiteSpace(url) && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && openedUrls.Add(url))
+            {
+                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            }
+        }
+
+        HeaderStatusText.Text = $"{openedUrls.Count} resmi indirme sayfası tarayıcıda açıldı.";
+        _audit.Log("Resmi İndirme", $"{openedUrls.Count} resmi kaynak tarayıcıda açıldı", "Başarılı", string.Join(" | ", openedUrls));
     }
 
     private void PauseResumeInstall_Click(object sender, RoutedEventArgs e)
