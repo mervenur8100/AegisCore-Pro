@@ -379,4 +379,6 @@ public class AppSettings
     public bool IncludeAppUpdates { get; set; } = true;
     public bool AutoBackupBeforeDelete { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+    public string ThemeId { get; set; } = "SoftNavy";
+    public bool MatchTitleBarToWallpaper { get; set; } = true;
 }

@@ -7,6 +7,7 @@
         <!-- Color Palette -->
         <SolidColorBrush x:Key="BgCanvas" Color="#0B1120"/>
         <SolidColorBrush x:Key="BgSidebar" Color="#0F172A"/>
+        <SolidColorBrush x:Key="BgHeader" Color="#0D1526"/>
         <SolidColorBrush x:Key="BgSurface" Color="#131C31"/>
         <SolidColorBrush x:Key="BgElevated" Color="#1A263E"/>
         <SolidColorBrush x:Key="BgHover" Color="#22304C"/>
@@ -29,7 +30,7 @@
 
         <!-- Primary Button -->
         <Style TargetType="Button" x:Key="PrimaryButton">
-            <Setter Property="Background" Value="#2563EB"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBlue}"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -337,14 +338,14 @@
 
         <!-- Enterprise DataGrid -->
         <Style TargetType="DataGrid">
-            <Setter Property="Background" Value="#131C31"/>
-            <Setter Property="Foreground" Value="#E2E8F0"/>
-            <Setter Property="BorderBrush" Value="#1F2D45"/>
+            <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="RowBackground" Value="#131C31"/>
-            <Setter Property="AlternatingRowBackground" Value="#10182B"/>
+            <Setter Property="RowBackground" Value="{DynamicResource BgSurface}"/>
+            <Setter Property="AlternatingRowBackground" Value="{DynamicResource BgCanvas}"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-            <Setter Property="HorizontalGridLinesBrush" Value="#1E293B"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
             <Setter Property="AutoGenerateColumns" Value="False"/>
             <Setter Property="CanUserAddRows" Value="False"/>
@@ -373,12 +374,12 @@
         </Style>
 
         <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#0F172A"/>
-            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="Background" Value="{DynamicResource BgSidebar}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Padding" Value="12,10"/>
-            <Setter Property="BorderBrush" Value="#1F2D45"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
         </Style>
 

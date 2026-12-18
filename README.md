@@ -2,7 +2,7 @@
   <img src="Assets/aegiscore_logo.png" alt="AegisCore Pro Logo" width="120" />
 </p>
 
-<h1 align="center">AegisCore Pro v4.2.0</h1>
+<h1 align="center">AegisCore Pro v4.3.0</h1>
 
 <p align="center">
   <b>Güvenli, Hızlı ve Sıfır Bloatware Windows Sürücü, Sistem Sağlığı &amp; Sızma Kalkanı</b><br/>

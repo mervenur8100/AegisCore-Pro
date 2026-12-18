@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using DriverGuard.Models;
 using DriverGuard.Services;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
 
@@ -59,6 +60,7 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _trayIcon;
     private bool _isExplicitExit;
     private bool _isBusy;
+    private bool _isInitializingTheme = true;
 
     public MainWindow()
     {
@@ -82,8 +84,12 @@ public partial class MainWindow : Window
         AuditLogGrid.ItemsSource = _audit.Entries;
         VaultPathText.Text = $"Yedekleme Kasası Konumu: {_vaultService.VaultRootPath}";
 
+        QuickThemeCombo.ItemsSource = ThemeService.Themes;
+        ThemeSwatchesControl.ItemsSource = ThemeService.Themes;
+
         UpdatePrivilegeBadge();
         LoadSettingsIntoUi();
+        _isInitializingTheme = false;
         LoadBackupsIntoUi();
         SetupTrayIcon();
         ConfigureMonitorTimer();
@@ -91,6 +97,12 @@ public partial class MainWindow : Window
         ConfigureLiveTelemetryTimer();
         SetActiveNav("Dashboard");
         HighlightFilterPills();
+
+        SourceInitialized += (_, _) =>
+        {
+            ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
+            SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
+        };
 
         // Populate EVERY hardware, security, and health % field INSTANTLY (< 20ms) via native Win32/Registry!
         _currentOverview = _systemInspector.InspectInstantNative();
@@ -183,6 +195,7 @@ public partial class MainWindow : Window
     private void ExitApplication()
     {
         _isExplicitExit = true;
+        SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _monitorTimer.Stop();
         _securityTimer.Stop();
         _liveTelemetryTimer.Stop();
@@ -715,6 +728,8 @@ public partial class MainWindow : Window
         ChkNotifications.IsChecked = _settings.NotifyOnUpdates;
         ChkIncludeApps.IsChecked = _settings.IncludeAppUpdates;
         ChkStartWithWindows.IsChecked = _settings.StartWithWindows;
+        ChkWallpaperTitleBar.IsChecked = _settings.MatchTitleBarToWallpaper;
+        QuickThemeCombo.SelectedValue = _settings.ThemeId;
 
         foreach (ComboBoxItem item in CmbInterval.Items)
         {
@@ -1821,8 +1836,10 @@ public partial class MainWindow : Window
         _settings.NotifyOnUpdates = ChkNotifications.IsChecked == true;
         _settings.IncludeAppUpdates = ChkIncludeApps.IsChecked == true;
         _settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
+        _settings.MatchTitleBarToWallpaper = ChkWallpaperTitleBar.IsChecked == true;
 
         _toolsService.SetStartWithWindows(_settings.StartWithWindows);
+        ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
 
         if (CmbInterval.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out var mins))
             _settings.CheckIntervalMinutes = mins;
@@ -1897,6 +1914,57 @@ public partial class MainWindow : Window
     private void DismissAppUpdateBanner_Click(object sender, RoutedEventArgs e)
     {
         AppUpdateBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void SystemEvents_UserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.Color or UserPreferenceCategory.General)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (_settings.MatchTitleBarToWallpaper)
+                    ThemeService.ApplyTheme(this, _settings.ThemeId, true);
+            });
+        }
+    }
+
+    private void QuickThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializingTheme || QuickThemeCombo.SelectedValue is not string themeId) return;
+        ApplyAndSaveTheme(themeId);
+    }
+
+    private void ThemeSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string themeId)
+        {
+            _isInitializingTheme = true;
+            QuickThemeCombo.SelectedValue = themeId;
+            _isInitializingTheme = false;
+            ApplyAndSaveTheme(themeId);
+        }
+    }
+
+    private void ChkWallpaperTitleBar_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializingTheme) return;
+        _settings.MatchTitleBarToWallpaper = ChkWallpaperTitleBar.IsChecked == true;
+        _settingsService.Save(_settings);
+        ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
+        HeaderStatusText.Text = _settings.MatchTitleBarToWallpaper
+            ? "Başlık çubuğu duvar kağıdınızın rengine göre otomatik uyarlandı."
+            : "Başlık çubuğu seçili uygulama temasına göre ayarlandı.";
+    }
+
+    private void ApplyAndSaveTheme(string themeId)
+    {
+        _settings.ThemeId = themeId;
+        _settingsService.Save(_settings);
+        ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
+        var palette = ThemeService.GetTheme(themeId);
+        HeaderStatusText.Text = $"Tema değiştirildi: {palette.DisplayName}";
+        _audit.Log("Görünüm", $"Tema uygulandı: {palette.DisplayName}", "Başarılı",
+            $"Duvar Kağıdı Başlık Çubuğu: {_settings.MatchTitleBarToWallpaper}");
     }
 
     private void ElevateButton_Click(object sender, RoutedEventArgs e)
