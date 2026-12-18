@@ -25,9 +25,11 @@ public partial class MainWindow : Window
     private readonly SecurityShieldService _securityShield;
     private readonly MaintenanceToolsService _toolsService;
     private readonly ProcessMonitorService _processMonitor;
+    private readonly AppUpdaterService _appUpdater;
     private readonly SettingsService _settingsService = new();
 
     private AppSettings _settings;
+    private AppReleaseInfo? _pendingAppRelease;
     private SystemOverview _currentOverview = new();
     private SecurityScanReport _lastSecurityReport = new();
     private List<InstalledDriverInfo> _allInstalledDrivers = [];
@@ -69,6 +71,7 @@ public partial class MainWindow : Window
         _securityShield = new SecurityShieldService(_audit);
         _toolsService = new MaintenanceToolsService(_audit);
         _processMonitor = new ProcessMonitorService(_audit, _optimizerService);
+        _appUpdater = new AppUpdaterService(_audit);
         _settings = _settingsService.Load();
 
         UpdatesGrid.ItemsSource = _visibleUpdates;
@@ -106,6 +109,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             await Task.Delay(450); // Let window paint & accept instant clicks before starting background scans
+            _ = CheckForAppUpdateAsync(manual: false);
             await RunFullScanAsync(isBackground: false);
         };
         Closing += MainWindow_Closing;
@@ -1769,6 +1773,70 @@ public partial class MainWindow : Window
             $"Otomatik İzleme: {_settings.AutoMonitorEnabled}, Sıklık: {_settings.CheckIntervalMinutes} dk");
 
         System.Windows.MessageBox.Show("Ayarlar kaydedildi ve sürekli izleme güncellendi.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private async Task CheckForAppUpdateAsync(bool manual)
+    {
+        var rel = await _appUpdater.CheckForAppUpdateAsync();
+        if (rel != null)
+        {
+            _pendingAppRelease = rel;
+            AppUpdateBannerText.Text = $"Yeni AegisCore Pro sürümü yayınlandı: {rel.TagName} (Mevcut: {AppUpdaterService.CurrentVersionText}) — Tek tıkla güncelleyin!";
+            AppUpdateBanner.Visibility = Visibility.Visible;
+            if (_settings.NotifyOnUpdates)
+            {
+                _trayIcon?.ShowBalloonTip(
+                    6000,
+                    $"AegisCore Pro {rel.TagName} Yayında!",
+                    "Yeni sürümü hemen indirmek için AegisCore Pro penceresindeki 'Şimdi Güncelle' düğmesine basın.",
+                    Forms.ToolTipIcon.Info);
+            }
+        }
+        else if (manual)
+        {
+            System.Windows.MessageBox.Show(
+                $"AegisCore Pro güncel! Şu an en son sürümü ({AppUpdaterService.CurrentVersionText}) kullanıyorsunuz.",
+                "AegisCore Pro Güncelleyici", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private async void CheckAppUpdateManual_Click(object sender, RoutedEventArgs e)
+    {
+        HeaderStatusText.Text = "GitHub üzerinden yeni AegisCore Pro sürümü kontrol ediliyor...";
+        await CheckForAppUpdateAsync(manual: true);
+        HeaderStatusText.Text = "Uygulama sürüm kontrolü tamamlandı.";
+    }
+
+    private async void ApplyAppUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingAppRelease == null) return;
+        AppUpdateNowButton.IsEnabled = false;
+        AppUpdateProgressBar.Visibility = Visibility.Visible;
+        AppUpdateBannerText.Text = $"AegisCore Pro {_pendingAppRelease.TagName} indiriliyor...";
+
+        var prog = new Progress<int>(pct =>
+        {
+            AppUpdateProgressBar.Value = pct;
+            AppUpdateBannerText.Text = $"AegisCore Pro {_pendingAppRelease.TagName} indiriliyor... %{pct}";
+        });
+
+        var (ok, msg) = await _appUpdater.DownloadAndApplyUpdateAsync(_pendingAppRelease, prog);
+        if (ok && !string.IsNullOrWhiteSpace(_pendingAppRelease.ZipDownloadUrl))
+        {
+            System.Windows.MessageBox.Show(msg, "AegisCore Pro Güncelleme", MessageBoxButton.OK, MessageBoxImage.Information);
+            ExitApplication();
+        }
+        else
+        {
+            AppUpdateNowButton.IsEnabled = true;
+            AppUpdateProgressBar.Visibility = Visibility.Collapsed;
+            System.Windows.MessageBox.Show(msg, "AegisCore Pro Güncelleme", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void DismissAppUpdateBanner_Click(object sender, RoutedEventArgs e)
+    {
+        AppUpdateBanner.Visibility = Visibility.Collapsed;
     }
 
     private void ElevateButton_Click(object sender, RoutedEventArgs e)

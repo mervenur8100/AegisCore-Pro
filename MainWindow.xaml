@@ -1,7 +1,7 @@
 <Window x:Class="DriverGuard.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AegisCore Pro v4.0.0 — Sistem, Sürücü &amp; Sızma Kalkanı"
+        Title="AegisCore Pro v4.1.0 — Sistem, Sürücü &amp; Sızma Kalkanı"
         Icon="Assets/aegiscore.ico"
         Width="1300" Height="820" MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen"
@@ -31,7 +31,7 @@
                                     <TextBlock Text="PRO" FontSize="9.5" FontWeight="Bold" Foreground="#38BDF8"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="Sürücü &amp; Sızma Kalkanı • v4.0.0" FontSize="10.5" Foreground="{StaticResource TextSecondary}"/>
+                            <TextBlock Text="Sürücü &amp; Sızma Kalkanı • v4.1.0" FontSize="10.5" Foreground="{StaticResource TextSecondary}"/>
                         </StackPanel>
                     </StackPanel>
 
@@ -182,6 +182,21 @@
                         </Button>
                     </StackPanel>
                 </Grid>
+            </Border>
+
+            <!-- AUTOMATIC GITHUB APP UPDATE BANNER (Hidden unless a newer release is published) -->
+            <Border x:Name="AppUpdateBanner" DockPanel.Dock="Top" Visibility="Collapsed" Background="#122B4A" BorderBrush="#38BDF8" BorderThickness="0,0,0,1" Padding="26,10">
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ProgressBar x:Name="AppUpdateProgressBar" Width="110" Height="6" Maximum="100" Value="0" Visibility="Collapsed" Margin="0,0,12,0"/>
+                        <Button x:Name="AppUpdateNowButton" Content="Şimdi Güncelle" Style="{StaticResource SuccessButton}" Padding="12,5" FontSize="12" Margin="0,0,8,0" Click="ApplyAppUpdate_Click"/>
+                        <Button Content="Kapat" Style="{StaticResource ToolbarButton}" Click="DismissAppUpdateBanner_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE896;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="#38BDF8" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock x:Name="AppUpdateBannerText" Text="Yeni AegisCore Pro sürümü mevcut!" FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
             </Border>
 
             <!-- PAGE VIEWS -->
@@ -1101,7 +1116,8 @@
                                     <ComboBoxItem Content="6 Saat" Tag="360"/>
                                     <ComboBoxItem Content="24 Saat" Tag="1440"/>
                                 </ComboBox>
-                                <Button Content="Ayarları Kaydet" Style="{StaticResource PrimaryButton}" Click="SaveSettings_Click"/>
+                                <Button Content="Ayarları Kaydet" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="SaveSettings_Click"/>
+                                <Button Content="AegisCore Güncellemesini Denetle" Style="{StaticResource SecondaryButton}" Click="CheckAppUpdateManual_Click"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

@@ -2,12 +2,25 @@
   <img src="Assets/aegiscore_logo.png" alt="AegisCore Pro Logo" width="120" />
 </p>
 
-<h1 align="center">AegisCore Pro v4.0.0</h1>
+<h1 align="center">AegisCore Pro v4.1.0</h1>
 
 <p align="center">
   <b>Güvenli, Hızlı ve Sıfır Bloatware Windows Sürücü, Sistem Sağlığı &amp; Sızma Kalkanı</b><br/>
   <i>Safe, fast, zero-bloatware Windows Driver Manager, Hardware Health Monitor &amp; Intrusion Shield (.NET 10 WPF)</i>
 </p>
+
+<p align="center">
+  <a href="https://github.com/mervenur8100/AegisCore-Pro/releases/latest">
+    <b>⬇ Son Sürümü İndir (Windows 10/11 64-bit — Kurulumsuz Hazır ZIP)</b>
+  </a>
+</p>
+
+---
+
+## Hızlı İndirme & Otomatik Güncelleme
+1. **[Releases](https://github.com/mervenur8100/AegisCore-Pro/releases/latest)** sayfasından `AegisCore-Pro-win-x64.zip` dosyasını indirin.
+2. ZIP'i klasöre çıkarıp **`AegisCore.exe`** dosyasına çift tıklayın *(hiçbir ek kurulum gerekmez)*.
+3. Yeni bir sürüm yayınlandığında **AegisCore Pro** otomatik olarak bildirim verir ve tek tıkla kendini günceller.
 
 ---
 

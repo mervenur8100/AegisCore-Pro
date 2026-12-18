@@ -1,0 +1,49 @@
+name: Build & Publish AegisCore Pro Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish self-contained Windows x64 build
+        run: |
+          dotnet publish DriverGuard.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o publish_out
+
+      - name: Create ZIP archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "publish_out\*" -DestinationPath "AegisCore-Pro-win-x64.zip" -Force
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: AegisCore-Pro-win-x64.zip
+          generate_release_notes: true
+          name: "AegisCore Pro ${{ github.ref_name }}"
+          body: |
+            ## AegisCore Pro ${{ github.ref_name }}
+
+            ### Nasıl Çalıştırılır?
+            1. Aşağıdaki **`AegisCore-Pro-win-x64.zip`** dosyasını indirin.
+            2. ZIP dosyasını bir klasöre çıkarın.
+            3. **`AegisCore.exe`** dosyasına çift tıklayın *(ek .NET kurulumu gerekmez!)*.
+
+            ### Otomatik Güncelleme
+            AegisCore Pro yeni sürümleri GitHub Releases üzerinden otomatik algılar ve uygulama içinden tek tıkla kendini günceller.
