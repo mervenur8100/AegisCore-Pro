@@ -1,0 +1,18 @@
+# Build outputs
+bin/
+obj/
+Release/
+Release_*/
+dist*/
+
+# IDE & temporary folders
+.vs/
+.vscode/
+.appdata/
+.nuget/
+*.user
+*.suo
+*.log
+*.tmp
+err*.txt
+out*.txt
