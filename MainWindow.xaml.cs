@@ -60,7 +60,8 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _trayIcon;
     private bool _isExplicitExit;
     private bool _isBusy;
-    private bool _isInitializingTheme = true;
+    private string _activePage = "Dashboard";
+    private PowerModeType? _activePowerMode;
 
     public MainWindow()
     {
@@ -84,12 +85,10 @@ public partial class MainWindow : Window
         AuditLogGrid.ItemsSource = _audit.Entries;
         VaultPathText.Text = $"Yedekleme Kasası Konumu: {_vaultService.VaultRootPath}";
 
-        QuickThemeCombo.ItemsSource = ThemeService.Themes;
-        ThemeSwatchesControl.ItemsSource = ThemeService.Themes;
+        SoftThemesControl.ItemsSource = ThemeService.Themes.Where(t => t.Group == "Soft").ToList();
+        VibrantThemesControl.ItemsSource = ThemeService.Themes.Where(t => t.Group == "Belirgin").ToList();
 
-        UpdatePrivilegeBadge();
         LoadSettingsIntoUi();
-        _isInitializingTheme = false;
         LoadBackupsIntoUi();
         SetupTrayIcon();
         ConfigureMonitorTimer();
@@ -97,10 +96,11 @@ public partial class MainWindow : Window
         ConfigureLiveTelemetryTimer();
         SetActiveNav("Dashboard");
         HighlightFilterPills();
+        UpdatePrivilegeBadge();
 
         SourceInitialized += (_, _) =>
         {
-            ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
+            ApplyCurrentThemeAndRefresh();
             SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         };
 
@@ -127,28 +127,31 @@ public partial class MainWindow : Window
         Closing += MainWindow_Closing;
     }
 
+    private static System.Windows.Media.Brush ResBrush(string key) =>
+        System.Windows.Application.Current.Resources[key] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Transparent;
+
     private void UpdatePrivilegeBadge()
     {
         var isAdmin = SafeCommandRunner.IsAdministrator();
         if (isAdmin)
         {
-            SecurityBadgeBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 40, 28));
+            SecurityBadgeBorder.Background = ResBrush("BgAccentSubtle");
             SecurityBadgeBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74));
             SecurityBadgeIcon.Text = "\uEA18";
-            SecurityBadgeIcon.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128));
+            SecurityBadgeIcon.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74));
             SecurityBadgeTitle.Text = "Yönetici Modu (Güvenli)";
-            SecurityBadgeTitle.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 239, 172));
+            SecurityBadgeTitle.Foreground = ResBrush("TextPrimary");
             SecurityBadgeDesc.Text = "Sürücü kurulumu, temizlik ve geri yükleme aktif.";
             ElevateButton.Visibility = Visibility.Collapsed;
         }
         else
         {
-            SecurityBadgeBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(17, 30, 54));
-            SecurityBadgeBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 95));
+            SecurityBadgeBorder.Background = ResBrush("BgAccentSubtle");
+            SecurityBadgeBorder.BorderBrush = ResBrush("BorderAccentSubtle");
             SecurityBadgeIcon.Text = "\uE72E";
-            SecurityBadgeIcon.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250));
+            SecurityBadgeIcon.Foreground = ResBrush("AccentCyan");
             SecurityBadgeTitle.Text = "Korumalı Salt-Okunur Mod";
-            SecurityBadgeTitle.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253));
+            SecurityBadgeTitle.Foreground = ResBrush("TextPrimary");
             SecurityBadgeDesc.Text = "Sistem dosyalarına dokunulmaz. Kurulum/temizlik için yönetici izni istenir.";
             ElevateButton.Visibility = Visibility.Visible;
         }
@@ -683,10 +686,10 @@ public partial class MainWindow : Window
 
     private void HighlightFilterPills()
     {
-        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138));
-        var activeBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246));
-        var normalBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(19, 28, 49));
-        var normalBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85));
+        var activeBg = ResBrush("BgAccentSubtle");
+        var activeBorder = ResBrush("AccentBlue");
+        var normalBg = ResBrush("BgSurface");
+        var normalBorder = ResBrush("BorderSubtle");
 
         void StylePill(System.Windows.Controls.Button btn, bool active)
         {
@@ -728,8 +731,6 @@ public partial class MainWindow : Window
         ChkNotifications.IsChecked = _settings.NotifyOnUpdates;
         ChkIncludeApps.IsChecked = _settings.IncludeAppUpdates;
         ChkStartWithWindows.IsChecked = _settings.StartWithWindows;
-        ChkWallpaperTitleBar.IsChecked = _settings.MatchTitleBarToWallpaper;
-        QuickThemeCombo.SelectedValue = _settings.ThemeId;
 
         foreach (ComboBoxItem item in CmbInterval.Items)
         {
@@ -744,6 +745,7 @@ public partial class MainWindow : Window
 
     private void SetActiveNav(string page)
     {
+        _activePage = page;
         ViewDashboard.Visibility = page == "Dashboard" ? Visibility.Visible : Visibility.Collapsed;
         ViewUpdates.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
         ViewSecurity.Visibility = page == "Security" ? Visibility.Visible : Visibility.Collapsed;
@@ -752,6 +754,7 @@ public partial class MainWindow : Window
         ViewCleanup.Visibility = page == "Cleanup" ? Visibility.Visible : Visibility.Collapsed;
         ViewVault.Visibility = page == "Vault" ? Visibility.Visible : Visibility.Collapsed;
         ViewTools.Visibility = page == "Tools" ? Visibility.Visible : Visibility.Collapsed;
+        ViewThemes.Visibility = page == "Themes" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
 
         HeaderTitle.Text = page switch
@@ -764,14 +767,15 @@ public partial class MainWindow : Window
             "Cleanup" => "Eski & Kullanılmayan Sürücü Temizliği",
             "Vault" => "Yedekleme & Geri Yükleme Kasası",
             "Tools" => "Bakım, Başlangıç & Ağ Araçları",
+            "Themes" => "Temalar & Görünüm Stüdyosu",
             "Settings" => "Sürekli İzleme & Güvenlik Denetim Günlüğü",
             _ => "AegisCore Pro"
         };
 
-        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(26, 38, 62));
-        var activeFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 250, 252));
+        var activeBg = ResBrush("BgAccentSubtle");
+        var activeFg = ResBrush("TextPrimary");
         var clearBg = System.Windows.Media.Brushes.Transparent;
-        var normalFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+        var normalFg = ResBrush("TextSecondary");
 
         void StyleNav(System.Windows.Controls.Button b, bool active)
         {
@@ -787,6 +791,7 @@ public partial class MainWindow : Window
         StyleNav(NavCleanup, page == "Cleanup");
         StyleNav(NavVault, page == "Vault");
         StyleNav(NavTools, page == "Tools");
+        StyleNav(NavThemes, page == "Themes");
         StyleNav(NavSettings, page == "Settings");
 
         if (page == "Processes")
@@ -809,22 +814,29 @@ public partial class MainWindow : Window
     {
         var plans = await _optimizerService.GetPowerPlansAsync();
         var active = plans.FirstOrDefault(p => p.IsActive);
+        _activePowerMode = active?.Mode ?? PowerModeType.Balanced;
         ActivePowerPlanText.Text = active != null ? $"Aktif Plan: {active.Name}" : "Aktif Plan: Dengeli";
+        HighlightPowerButtons();
+    }
 
-        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
-        var activeBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250));
-        var normalBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59));
-        var normalBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85));
+    private void HighlightPowerButtons()
+    {
+        var activeBg = ResBrush("AccentBlue");
+        var activeFg = System.Windows.Media.Brushes.White;
+        var normalBg = ResBrush("BgElevated");
+        var normalBorder = ResBrush("BorderStrong");
+        var normalFg = ResBrush("TextPrimary");
 
         void StylePowerBtn(System.Windows.Controls.Button b, bool isCurrent)
         {
             b.Background = isCurrent ? activeBg : normalBg;
-            b.BorderBrush = isCurrent ? activeBorder : normalBorder;
+            b.BorderBrush = isCurrent ? activeBg : normalBorder;
+            b.Foreground = isCurrent ? activeFg : normalFg;
         }
 
-        StylePowerBtn(BtnPowerHigh, active?.Mode == PowerModeType.HighPerformance);
-        StylePowerBtn(BtnPowerBalanced, active?.Mode == PowerModeType.Balanced);
-        StylePowerBtn(BtnPowerSaver, active?.Mode == PowerModeType.PowerSaver);
+        StylePowerBtn(BtnPowerHigh, _activePowerMode == PowerModeType.HighPerformance);
+        StylePowerBtn(BtnPowerBalanced, _activePowerMode == PowerModeType.Balanced);
+        StylePowerBtn(BtnPowerSaver, _activePowerMode == PowerModeType.PowerSaver);
     }
 
     private async void OptimizeRam_Click(object sender, RoutedEventArgs e)
@@ -1416,10 +1428,10 @@ public partial class MainWindow : Window
 
     private void HighlightProcessSortPills()
     {
-        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138));
-        var activeBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246));
-        var normalBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(19, 28, 49));
-        var normalBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85));
+        var activeBg = ResBrush("BgAccentSubtle");
+        var activeBorder = ResBrush("AccentBlue");
+        var normalBg = ResBrush("BgSurface");
+        var normalBorder = ResBrush("BorderSubtle");
 
         void StylePill(System.Windows.Controls.Button b, bool active)
         {
@@ -1836,10 +1848,9 @@ public partial class MainWindow : Window
         _settings.NotifyOnUpdates = ChkNotifications.IsChecked == true;
         _settings.IncludeAppUpdates = ChkIncludeApps.IsChecked == true;
         _settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
-        _settings.MatchTitleBarToWallpaper = ChkWallpaperTitleBar.IsChecked == true;
 
         _toolsService.SetStartWithWindows(_settings.StartWithWindows);
-        ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
+        ApplyCurrentThemeAndRefresh();
 
         if (CmbInterval.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out var mins))
             _settings.CheckIntervalMinutes = mins;
@@ -1920,51 +1931,69 @@ public partial class MainWindow : Window
     {
         if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.Color or UserPreferenceCategory.General)
         {
-            Dispatcher.Invoke(() =>
-            {
-                if (_settings.MatchTitleBarToWallpaper)
-                    ThemeService.ApplyTheme(this, _settings.ThemeId, true);
-            });
+            Dispatcher.Invoke(ApplyCurrentThemeAndRefresh);
         }
     }
 
-    private void QuickThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ApplyCurrentThemeAndRefresh()
     {
-        if (_isInitializingTheme || QuickThemeCombo.SelectedValue is not string themeId) return;
-        ApplyAndSaveTheme(themeId);
+        var wpPreview = ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.TitleBarStyle);
+        WallpaperColorPreviewDot.Fill = new SolidColorBrush(wpPreview);
+        SetActiveNav(_activePage);
+        UpdatePrivilegeBadge();
+        HighlightFilterPills();
+        HighlightProcessSortPills();
+        HighlightPowerButtons();
+        HighlightTitleBarStyleButtons();
+    }
+
+    private void HighlightTitleBarStyleButtons()
+    {
+        var activeBg = ResBrush("BgAccentSubtle");
+        var activeBorder = ResBrush("AccentBlue");
+        var normalBg = ResBrush("BgElevated");
+        var normalBorder = ResBrush("BorderStrong");
+
+        void StyleBtn(System.Windows.Controls.Button b, bool active)
+        {
+            b.Background = active ? activeBg : normalBg;
+            b.BorderBrush = active ? activeBorder : normalBorder;
+        }
+
+        StyleBtn(BtnTitleBarWpSoft, _settings.TitleBarStyle == "WallpaperSoft");
+        StyleBtn(BtnTitleBarWpVibrant, _settings.TitleBarStyle == "WallpaperVibrant");
+        StyleBtn(BtnTitleBarUnified, _settings.TitleBarStyle == "ThemeUnified");
+    }
+
+    private void TitleBarStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string style)
+        {
+            _settings.TitleBarStyle = style;
+            _settings.MatchTitleBarToWallpaper = style != "ThemeUnified";
+            _settingsService.Save(_settings);
+            ApplyCurrentThemeAndRefresh();
+            HeaderStatusText.Text = style switch
+            {
+                "WallpaperVibrant" => "Başlık çubuğu duvar kağıdınızın canlı mücevher tonuna ayarlandı.",
+                "ThemeUnified" => "Başlık çubuğu seçili tema başlığıyla yekpare birleştirildi.",
+                _ => "Başlık çubuğu duvar kağıdınızın yumuşak uyumlu tonuna ayarlandı."
+            };
+        }
     }
 
     private void ThemeSwatch_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string themeId)
         {
-            _isInitializingTheme = true;
-            QuickThemeCombo.SelectedValue = themeId;
-            _isInitializingTheme = false;
-            ApplyAndSaveTheme(themeId);
+            _settings.ThemeId = themeId;
+            _settingsService.Save(_settings);
+            ApplyCurrentThemeAndRefresh();
+            var palette = ThemeService.GetTheme(themeId);
+            HeaderStatusText.Text = $"Tema uygulandı: {palette.DisplayName} ({palette.Group})";
+            _audit.Log("Görünüm", $"Tema uygulandı: {palette.DisplayName}", "Başarılı",
+                $"Grup: {palette.Group} | Başlık Çubuğu: {_settings.TitleBarStyle}");
         }
-    }
-
-    private void ChkWallpaperTitleBar_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializingTheme) return;
-        _settings.MatchTitleBarToWallpaper = ChkWallpaperTitleBar.IsChecked == true;
-        _settingsService.Save(_settings);
-        ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
-        HeaderStatusText.Text = _settings.MatchTitleBarToWallpaper
-            ? "Başlık çubuğu duvar kağıdınızın rengine göre otomatik uyarlandı."
-            : "Başlık çubuğu seçili uygulama temasına göre ayarlandı.";
-    }
-
-    private void ApplyAndSaveTheme(string themeId)
-    {
-        _settings.ThemeId = themeId;
-        _settingsService.Save(_settings);
-        ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.MatchTitleBarToWallpaper);
-        var palette = ThemeService.GetTheme(themeId);
-        HeaderStatusText.Text = $"Tema değiştirildi: {palette.DisplayName}";
-        _audit.Log("Görünüm", $"Tema uygulandı: {palette.DisplayName}", "Başarılı",
-            $"Duvar Kağıdı Başlık Çubuğu: {_settings.MatchTitleBarToWallpaper}");
     }
 
     private void ElevateButton_Click(object sender, RoutedEventArgs e)

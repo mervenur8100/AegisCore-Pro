@@ -1,7 +1,7 @@
 <Window x:Class="DriverGuard.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AegisCore Pro v4.3.0 — Sistem, Sürücü &amp; Sızma Kalkanı"
+        Title="AegisCore Pro v4.4.0 — Sistem, Sürücü &amp; Sızma Kalkanı"
         Icon="Assets/aegiscore.ico"
         Width="1300" Height="820" MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen"
@@ -21,26 +21,26 @@
                 <!-- Brand Header -->
                 <StackPanel DockPanel.Dock="Top" Margin="4,0,4,22">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="42" Height="42" CornerRadius="10" BorderBrush="#38BDF8" BorderThickness="1">
+                        <Border Width="42" Height="42" CornerRadius="10" BorderBrush="{DynamicResource AccentCyan}" BorderThickness="1">
                             <Image Source="Assets/aegiscore_logo.png" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="AegisCore" FontSize="17.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
-                                <Border Background="#172554" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Padding="5,1" Margin="7,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="PRO" FontSize="9.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                                <Border Background="{DynamicResource BgAccentSubtle}" BorderBrush="{DynamicResource BorderAccentSubtle}" BorderThickness="1" CornerRadius="4" Padding="5,1" Margin="7,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="PRO" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="Sürücü &amp; Sızma Kalkanı • v4.3.0" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                            <TextBlock Text="Sürücü &amp; Sızma Kalkanı • v4.4.0" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
                         </StackPanel>
                     </StackPanel>
 
                     <!-- Privilege / Protection Status -->
-                    <Border x:Name="SecurityBadgeBorder" Margin="0,16,0,0" CornerRadius="8" Padding="11,9" Background="#111E36" BorderBrush="#1E3A5F" BorderThickness="1">
+                    <Border x:Name="SecurityBadgeBorder" Margin="0,16,0,0" CornerRadius="8" Padding="11,9" Background="{DynamicResource BgAccentSubtle}" BorderBrush="{DynamicResource BorderAccentSubtle}" BorderThickness="1">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock x:Name="SecurityBadgeIcon" Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="#60A5FA" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBlock x:Name="SecurityBadgeTitle" Text="Korumalı Salt-Okunur Mod" FontSize="11.5" FontWeight="SemiBold" Foreground="#93C5FD"/>
+                                <TextBlock x:Name="SecurityBadgeIcon" Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource AccentCyan}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="SecurityBadgeTitle" Text="Korumalı Salt-Okunur Mod" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                             </StackPanel>
                             <TextBlock x:Name="SecurityBadgeDesc" Text="Sistem dosyalarına müdahale edilmez" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                         </StackPanel>
@@ -59,7 +59,7 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse x:Name="MonitorDot" Width="8" Height="8" Fill="#22C55E" Margin="0,0,7,0"/>
-                                <TextBlock x:Name="SidebarMonitorStatus" Text="Sürekli İzleme: Aktif" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0"/>
+                                <TextBlock x:Name="SidebarMonitorStatus" Text="Sürekli İzleme: Aktif" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                             </StackPanel>
                             <TextBlock x:Name="SidebarLastCheck" Text="Son tarama: Bekleniyor" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="15,3,0,0"/>
                         </StackPanel>
@@ -143,6 +143,13 @@
                         </StackPanel>
                     </Button>
 
+                    <Button x:Name="NavThemes" Style="{StaticResource NavButton}" Click="Nav_Click" Tag="Themes">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE790;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="22" VerticalAlignment="Center"/>
+                            <TextBlock Text="Temalar &amp; Görünüm" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
                     <Button x:Name="NavSettings" Style="{StaticResource NavButton}" Click="Nav_Click" Tag="Settings">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="22" VerticalAlignment="Center"/>
@@ -168,7 +175,6 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <ProgressBar x:Name="GlobalProgressBar" Width="110" Height="6" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,12,0"/>
-                        <ComboBox x:Name="QuickThemeCombo" Width="175" Margin="0,0,8,0" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectionChanged="QuickThemeCombo_SelectionChanged" ToolTip="Soft ve Belirgin temalar arasında anında geçiş yapın"/>
                         <Button Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="CreateRestorePoint_Click" ToolTip="Windows Sistem Geri Yükleme Noktası oluşturur">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE81C;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -206,12 +212,12 @@
                 <!-- 1. DASHBOARD VIEW -->
                 <ScrollViewer x:Name="ViewDashboard" VerticalScrollBarVisibility="Auto" Visibility="Visible">
                     <StackPanel>
-                        <!-- Health Score Hero Banner -->
-                        <Border CornerRadius="12" Padding="20" Margin="0,0,0,16" BorderBrush="#1E3A5F" BorderThickness="1">
+                        <!-- Health Score Hero Banner (Fully Theme-Aware!) -->
+                        <Border CornerRadius="12" Padding="20" Margin="0,0,0,16" BorderBrush="{DynamicResource BorderAccentSubtle}" BorderThickness="1">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#13203B" Offset="0"/>
-                                    <GradientStop Color="#0F172A" Offset="1"/>
+                                    <GradientStop Color="{DynamicResource HeroStartColor}" Offset="0"/>
+                                    <GradientStop Color="{DynamicResource HeroEndColor}" Offset="1"/>
                                 </LinearGradientBrush>
                             </Border.Background>
                             <Grid>
@@ -222,9 +228,9 @@
                                 </Grid.ColumnDefinitions>
 
                                 <!-- Score Circle -->
-                                <Border Width="86" Height="86" CornerRadius="43" Background="#0B1120" BorderBrush="#2563EB" BorderThickness="4" Margin="0,0,20,0">
+                                <Border Width="86" Height="86" CornerRadius="43" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource AccentBlue}" BorderThickness="4" Margin="0,0,20,0">
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <TextBlock x:Name="HealthScoreText" Text="--" FontSize="26" FontWeight="Bold" Foreground="#60A5FA" HorizontalAlignment="Center"/>
+                                        <TextBlock x:Name="HealthScoreText" Text="--" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}" HorizontalAlignment="Center"/>
                                         <TextBlock Text="/ 100" FontSize="10.5" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center"/>
                                     </StackPanel>
                                 </Border>
@@ -398,27 +404,27 @@
                                 <StackPanel>
                                     <TextBlock Text="Güvenlik &amp; Koruma Durumu" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,12"/>
 
-                                    <Border Background="#0F172A" CornerRadius="7" Padding="11,8" Margin="0,0,0,8">
+                                    <Border Background="{DynamicResource BgElevated}" CornerRadius="7" Padding="11,8" Margin="0,0,0,8">
                                         <DockPanel>
-                                            <TextBlock x:Name="SecDefenderVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="#4ADE80"/>
+                                            <TextBlock x:Name="SecDefenderVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="#16A34A"/>
                                             <TextBlock Text="Windows Defender" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                         </DockPanel>
                                     </Border>
-                                    <Border Background="#0F172A" CornerRadius="7" Padding="11,8" Margin="0,0,0,8">
+                                    <Border Background="{DynamicResource BgElevated}" CornerRadius="7" Padding="11,8" Margin="0,0,0,8">
                                         <DockPanel>
-                                            <TextBlock x:Name="SecFirewallVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="#4ADE80"/>
+                                            <TextBlock x:Name="SecFirewallVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="#16A34A"/>
                                             <TextBlock Text="Güvenlik Duvarı" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                         </DockPanel>
                                     </Border>
-                                    <Border Background="#0F172A" CornerRadius="7" Padding="11,8" Margin="0,0,0,8">
+                                    <Border Background="{DynamicResource BgElevated}" CornerRadius="7" Padding="11,8" Margin="0,0,0,8">
                                         <DockPanel>
-                                            <TextBlock x:Name="SecBootVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="#60A5FA"/>
+                                            <TextBlock x:Name="SecBootVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyan}"/>
                                             <TextBlock Text="UEFI Secure Boot" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                         </DockPanel>
                                     </Border>
-                                    <Border Background="#0F172A" CornerRadius="7" Padding="11,8" Margin="0,0,0,10">
+                                    <Border Background="{DynamicResource BgElevated}" CornerRadius="7" Padding="11,8" Margin="0,0,0,10">
                                         <DockPanel>
-                                            <TextBlock x:Name="SecTpmVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="#60A5FA"/>
+                                            <TextBlock x:Name="SecTpmVal" DockPanel.Dock="Right" Text="-" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyan}"/>
                                             <TextBlock Text="TPM Güvenlik Yongası" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                         </DockPanel>
                                     </Border>
@@ -436,9 +442,9 @@
                                         <TextBlock x:Name="SparkCpuVal" DockPanel.Dock="Right" Text="%0" FontSize="12.5" FontWeight="Bold" Foreground="#38BDF8"/>
                                         <TextBlock Text="Canlı İşlemci Grafiği (60 sn)" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
                                     </DockPanel>
-                                    <Border Background="#0B1120" CornerRadius="6" Padding="4" Height="54" BorderBrush="#1E293B" BorderThickness="1">
+                                    <Border Background="{DynamicResource BgCanvas}" CornerRadius="6" Padding="4" Height="54" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                         <Canvas x:Name="CpuSparkCanvas" ClipToBounds="True">
-                                            <Polyline x:Name="CpuSparkLine" Stroke="#38BDF8" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                            <Polyline x:Name="CpuSparkLine" Stroke="{DynamicResource AccentCyan}" StrokeThickness="2" StrokeLineJoin="Round"/>
                                         </Canvas>
                                     </Border>
                                 </StackPanel>
@@ -448,10 +454,10 @@
                             <Border Background="{DynamicResource BgSurface}" CornerRadius="10" Padding="14,12" Margin="0,0,12,0" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,6">
-                                        <TextBlock x:Name="SparkRamVal" DockPanel.Dock="Right" Text="%0" FontSize="12.5" FontWeight="Bold" Foreground="#4ADE80"/>
+                                        <TextBlock x:Name="SparkRamVal" DockPanel.Dock="Right" Text="%0" FontSize="12.5" FontWeight="Bold" Foreground="#16A34A"/>
                                         <TextBlock Text="Canlı Bellek Grafiği (60 sn)" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
                                     </DockPanel>
-                                    <Border Background="#0B1120" CornerRadius="6" Padding="4" Height="54" BorderBrush="#1E293B" BorderThickness="1">
+                                    <Border Background="{DynamicResource BgCanvas}" CornerRadius="6" Padding="4" Height="54" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                         <Canvas x:Name="RamSparkCanvas" ClipToBounds="True">
                                             <Polyline x:Name="RamSparkLine" Stroke="#22C55E" StrokeThickness="2" StrokeLineJoin="Round"/>
                                         </Canvas>
@@ -463,26 +469,26 @@
                             <Border Background="{DynamicResource BgSurface}" CornerRadius="10" Padding="14,12" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,6">
-                                        <TextBlock x:Name="LiveNetSpeedText" DockPanel.Dock="Right" Text="↓ 0 KB/s  ↑ 0 KB/s" FontSize="11.5" FontWeight="Bold" Foreground="#A855F7"/>
+                                        <TextBlock x:Name="LiveNetSpeedText" DockPanel.Dock="Right" Text="↓ 0 KB/s  ↑ 0 KB/s" FontSize="11.5" FontWeight="Bold" Foreground="#9333EA"/>
                                         <TextBlock Text="Canlı Ağ &amp; GPU Sıcaklığı" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
                                     </DockPanel>
-                                    <Border Background="#0B1120" CornerRadius="6" Padding="10,8" Height="54" BorderBrush="#1E293B" BorderThickness="1">
+                                    <Border Background="{DynamicResource BgCanvas}" CornerRadius="6" Padding="10,8" Height="54" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock x:Name="LiveGpuTempText" Text="GPU Telemetri: Ölçülüyor..." FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock x:Name="LiveGpuSubText" Text="NVIDIA sensörleri ve ağ trafiği canlı izleniyor" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="LiveGpuTempText" Text="GPU Telemetri: Ölçülüyor..." FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="LiveGpuSubText" Text="NVIDIA sensörleri ve ağ trafiği canlı izleniyor" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
 
-                        <!-- Compact Quick-Link to Hardware Health in System Tab (no duplicate clutter on Dashboard!) -->
-                        <Border Background="#111C33" CornerRadius="10" Padding="14,11" Margin="0,0,0,16" BorderBrush="#1E3A5F" BorderThickness="1">
+                        <!-- Compact Quick-Link to Hardware Health in System Tab -->
+                        <Border Background="{DynamicResource BgAccentSubtle}" CornerRadius="10" Padding="14,11" Margin="0,0,0,16" BorderBrush="{DynamicResource BorderAccentSubtle}" BorderThickness="1">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Donanım Sağlık Kartlarını Gör →" Style="{StaticResource ToolbarButton}" Click="Nav_Click" Tag="System"/>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="#38BDF8" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <TextBlock x:Name="DashboardHealthSummaryStrip" Text="Tüm donanım bileşenlerinin (CPU, GPU, Anakart, RAM, SSD, Pil) yüzdelik sağlık raporları Sistem &amp; Donanım sekmesinde hazır." FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                                    <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource AccentCyan}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock x:Name="DashboardHealthSummaryStrip" Text="Tüm donanım bileşenlerinin (CPU, GPU, Anakart, RAM, SSD, Pil) yüzdelik sağlık raporları Sistem &amp; Donanım sekmesinde hazır." FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -504,14 +510,14 @@
                                         <DataTemplate>
                                             <Button Style="{StaticResource SecondaryButton}" Margin="0,0,10,8" Padding="12,9" Click="VendorLink_Click" Tag="{Binding Url}">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Border Background="#172554" CornerRadius="4" Padding="6,2" Margin="0,0,9,0">
-                                                        <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="Bold" Foreground="#60A5FA"/>
+                                                    <Border Background="{DynamicResource BgAccentSubtle}" CornerRadius="4" Padding="6,2" Margin="0,0,9,0">
+                                                        <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}"/>
                                                     </Border>
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9"/>
-                                                        <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#94A3B8"/>
+                                                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#64748B" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Button>
                                         </DataTemplate>
@@ -709,18 +715,18 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="#0F172A" CornerRadius="8" Padding="14,11" Margin="0,0,10,10" BorderBrush="#1E293B" BorderThickness="1">
+                                            <Border Background="{DynamicResource BgElevated}" CornerRadius="8" Padding="14,11" Margin="0,0,10,10" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                                 <StackPanel>
                                                     <DockPanel Margin="0,0,0,4">
                                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding HealthLabel}" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                            <TextBlock Text="{Binding HealthLabel}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                                             <TextBlock Text="{Binding HealthPercentText}" FontSize="16" FontWeight="Bold" Foreground="{Binding BarColor}"/>
                                                         </StackPanel>
-                                                        <TextBlock Text="{Binding ComponentType}" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                                        <TextBlock Text="{Binding ComponentType}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                                     </DockPanel>
-                                                    <TextBlock Text="{Binding ModelName}" FontSize="11.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"/>
+                                                    <TextBlock Text="{Binding ModelName}" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"/>
                                                     <ProgressBar Maximum="100" Value="{Binding HealthPercent, Mode=OneWay}" Foreground="{Binding BarColor}" Height="6" Margin="0,0,0,6"/>
-                                                    <TextBlock Text="{Binding Diagnostics}" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding Diagnostics}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                                 </StackPanel>
                                             </Border>
                                         </DataTemplate>
@@ -737,10 +743,10 @@
                                     <ItemsControl x:Name="SysIdentityList">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="0,6">
+                                                <Border BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="0,6">
                                                     <DockPanel>
-                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="310"/>
-                                                        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="#94A3B8"/>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="310"/>
+                                                        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                                     </DockPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -756,10 +762,10 @@
                                     <ItemsControl x:Name="SysHardwareList">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="0,6">
+                                                <Border BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="0,6">
                                                     <DockPanel>
-                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="310"/>
-                                                        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="#94A3B8"/>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="310"/>
+                                                        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                                     </DockPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -795,11 +801,11 @@
                     </Grid.RowDefinitions>
 
                     <!-- 1-Click Turbo / Close Unnecessary Windows Apps Banner -->
-                    <Border Grid.Row="0" CornerRadius="10" Padding="16" Margin="0,0,0,12" BorderBrush="#1E3A5F" BorderThickness="1">
+                    <Border Grid.Row="0" CornerRadius="10" Padding="16" Margin="0,0,0,12" BorderBrush="{DynamicResource BorderAccentSubtle}" BorderThickness="1">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                <GradientStop Color="#132342" Offset="0"/>
-                                <GradientStop Color="#0F172A" Offset="1"/>
+                                <GradientStop Color="{DynamicResource HeroStartColor}" Offset="0"/>
+                                <GradientStop Color="{DynamicResource HeroEndColor}" Offset="1"/>
                             </LinearGradientBrush>
                         </Border.Background>
                         <DockPanel>
@@ -1091,6 +1097,159 @@
                     </DataGrid>
                 </Grid>
 
+                <!-- 5.8 THEMES & APPEARANCE STUDIO VIEW (DEDICATED SIDEBAR PANEL!) -->
+                <ScrollViewer x:Name="ViewThemes" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                    <StackPanel>
+                        <!-- Wallpaper & Title Bar Harmonization Card -->
+                        <Border Background="{DynamicResource BgSurface}" CornerRadius="12" Padding="20" Margin="0,0,0,18" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,12">
+                                    <Border DockPanel.Dock="Right" Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="20" Padding="10,5" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="WallpaperColorPreviewDot" Width="12" Height="12" Fill="#2563EB" Margin="0,0,7,0"/>
+                                            <TextBlock Text="Duvar Kağıdı Baskın Tonu" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="Pencere Başlık Çubuğu (Title Bar) &amp; Duvar Kağıdı Uyumu" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="HSL renk harmonisi ile başlık çubuğunu masaüstü duvar kağıdınıza veya seçili temanıza profesyonelce uyarlayın." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <UniformGrid Columns="3">
+                                    <Button x:Name="BtnTitleBarWpSoft" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" Padding="14,11" Click="TitleBarStyle_Click" Tag="WallpaperSoft">
+                                        <StackPanel>
+                                            <TextBlock Text="Duvar Kağıdı Yumuşak" FontWeight="SemiBold" FontSize="12.5" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Zarif ve dengeli duvar kağıdı tonu" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnTitleBarWpVibrant" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" Padding="14,11" Click="TitleBarStyle_Click" Tag="WallpaperVibrant">
+                                        <StackPanel>
+                                            <TextBlock Text="Duvar Kağıdı Canlı Vurgu" FontWeight="SemiBold" FontSize="12.5" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Belirgin mücevher tonlu duvar kağıdı barı" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnTitleBarUnified" Style="{StaticResource SecondaryButton}" Padding="14,11" Click="TitleBarStyle_Click" Tag="ThemeUnified">
+                                        <StackPanel>
+                                            <TextBlock Text="Tema ile Birebir (Yekpare)" FontWeight="SemiBold" FontSize="12.5" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Uygulama başlığıyla kesintisiz bütünleşir" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- SOFT THEMES SECTION -->
+                        <TextBlock Text="SOFT TEMALAR  •  Göz Yormayan, Dengeli &amp; Uzun Kullanıma Uygun" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="2,0,0,10"/>
+                        <ItemsControl x:Name="SoftThemesControl" Margin="0,0,0,18">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="3"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SecondaryButton}" Margin="0,0,12,12" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="ThemeSwatch_Click" Tag="{Binding Id}">
+                                        <Border Background="{DynamicResource BgSurface}" CornerRadius="10" Padding="14">
+                                            <StackPanel>
+                                                <!-- Mini Live UI Preview Box -->
+                                                <Border Background="{Binding Canvas}" BorderBrush="{Binding BorderSubtle}" BorderThickness="1" CornerRadius="7" Height="56" Margin="0,0,0,10" ClipToBounds="True">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="42"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" Background="{Binding Sidebar}" BorderBrush="{Binding BorderSubtle}" BorderThickness="0,0,1,0">
+                                                            <StackPanel Margin="6,8">
+                                                                <Border Height="5" CornerRadius="2" Background="{Binding AccentPrimary}" Margin="0,0,0,5"/>
+                                                                <Border Height="4" CornerRadius="2" Background="{Binding Elevated}" Margin="0,0,4,4"/>
+                                                                <Border Height="4" CornerRadius="2" Background="{Binding Elevated}" Margin="0,0,8,0"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" Margin="8,8">
+                                                            <Border Height="16" CornerRadius="4" Background="{Binding Surface}" BorderBrush="{Binding BorderSubtle}" BorderThickness="1" Margin="0,0,0,6">
+                                                                <Border HorizontalAlignment="Left" Width="36" Height="5" CornerRadius="2" Background="{Binding AccentBright}" Margin="6,0,0,0"/>
+                                                            </Border>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="6"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0" Height="16" CornerRadius="4" Background="{Binding Surface}"/>
+                                                                <Border Grid.Column="2" Height="16" CornerRadius="4" Background="{Binding Surface}"/>
+                                                            </Grid>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <DockPanel>
+                                                    <Ellipse DockPanel.Dock="Right" Width="12" Height="12" Fill="{Binding AccentBright}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- VIBRANT / DISTINCT THEMES SECTION -->
+                        <TextBlock Text="BELİRGİN TEMALAR  •  Keskin Karbon Kontrastı &amp; Güçlü Karakter" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="2,0,0,10"/>
+                        <ItemsControl x:Name="VibrantThemesControl">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="3"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SecondaryButton}" Margin="0,0,12,12" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="ThemeSwatch_Click" Tag="{Binding Id}">
+                                        <Border Background="{DynamicResource BgSurface}" CornerRadius="10" Padding="14">
+                                            <StackPanel>
+                                                <Border Background="{Binding Canvas}" BorderBrush="{Binding BorderSubtle}" BorderThickness="1" CornerRadius="7" Height="56" Margin="0,0,0,10" ClipToBounds="True">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="42"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" Background="{Binding Sidebar}" BorderBrush="{Binding BorderSubtle}" BorderThickness="0,0,1,0">
+                                                            <StackPanel Margin="6,8">
+                                                                <Border Height="5" CornerRadius="2" Background="{Binding AccentPrimary}" Margin="0,0,0,5"/>
+                                                                <Border Height="4" CornerRadius="2" Background="{Binding Elevated}" Margin="0,0,4,4"/>
+                                                                <Border Height="4" CornerRadius="2" Background="{Binding Elevated}" Margin="0,0,8,0"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" Margin="8,8">
+                                                            <Border Height="16" CornerRadius="4" Background="{Binding Surface}" BorderBrush="{Binding AccentSubtleBorder}" BorderThickness="1" Margin="0,0,0,6">
+                                                                <Border HorizontalAlignment="Left" Width="44" Height="5" CornerRadius="2" Background="{Binding AccentBright}" Margin="6,0,0,0"/>
+                                                            </Border>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="6"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0" Height="16" CornerRadius="4" Background="{Binding Surface}"/>
+                                                                <Border Grid.Column="2" Height="16" CornerRadius="4" Background="{Binding Surface}"/>
+                                                            </Grid>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <DockPanel>
+                                                    <Ellipse DockPanel.Dock="Right" Width="12" Height="12" Fill="{Binding AccentBright}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
                 <!-- 6. SETTINGS & AUDIT LOG VIEW -->
                 <Grid x:Name="ViewSettings" Visibility="Collapsed">
                     <Grid.RowDefinitions>
@@ -1108,28 +1267,7 @@
                                 <CheckBox x:Name="ChkNotifications" Content="Yeni güncelleme bulununca masaüstü bildirimi göster" Margin="0,0,24,10"/>
                                 <CheckBox x:Name="ChkIncludeApps" Content="Uygulama güncellemelerini (Winget) de tara" Margin="0,0,24,10"/>
                                 <CheckBox x:Name="ChkStartWithWindows" Content="Windows açılışında sistem tepsisinde sessiz başlat" Margin="0,0,24,10"/>
-                                <CheckBox x:Name="ChkWallpaperTitleBar" Content="Başlık çubuğu rengini duvar kağıdına göre otomatik uyarla" Margin="0,0,24,10" Checked="ChkWallpaperTitleBar_Changed" Unchecked="ChkWallpaperTitleBar_Changed"/>
                             </WrapPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,10" VerticalAlignment="Center">
-                                <TextBlock Text="Tema Seçimi (Soft &amp; Belirgin):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource TextSecondary}"/>
-                                <ItemsControl x:Name="ThemeSwatchesControl">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel Orientation="Horizontal"/>
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Style="{StaticResource ToolbarButton}" Margin="0,0,6,6" Padding="9,5" Click="ThemeSwatch_Click" Tag="{Binding Id}">
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Ellipse Width="10" Height="10" Fill="{Binding PreviewSwatch}" Margin="0,0,6,0"/>
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5"/>
-                                                </StackPanel>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="Kontrol sıklığı:" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource TextSecondary}"/>
                                 <ComboBox x:Name="CmbInterval" Width="170" Margin="0,0,14,0">

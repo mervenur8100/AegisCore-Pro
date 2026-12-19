@@ -12,20 +12,25 @@ namespace DriverGuard.Services;
 public record AppThemePalette(
     string Id,
     string DisplayName,
+    string Subtitle,
     string Group, // "Soft" or "Belirgin"
+    bool IsLight,
     string Canvas,
     string Sidebar,
     string Header,
     string Surface,
     string Elevated,
+    string HeroStart,
+    string HeroEnd,
+    string AccentSubtleBg,
+    string AccentSubtleBorder,
     string BorderSubtle,
     string BorderStrong,
     string TextPrimary,
     string TextSecondary,
     string TextMuted,
     string AccentPrimary,
-    string AccentHover,
-    string PreviewSwatch);
+    string AccentBright);
 
 public static class ThemeService
 {
@@ -39,57 +44,117 @@ public static class ThemeService
 
     public static readonly List<AppThemePalette> Themes =
     [
-        // --- SOFT TEMALAR (Göz yormayan, sakin) ---
-        new("SoftNavy", "Gece Mavisi (Soft)", "Soft",
-            Canvas: "#0B1120", Sidebar: "#0F172A", Header: "#0D1526",
-            Surface: "#131C31", Elevated: "#1A263E", BorderSubtle: "#1F2D45", BorderStrong: "#334155",
-            TextPrimary: "#F1F5F9", TextSecondary: "#94A3B8", TextMuted: "#64748B",
-            AccentPrimary: "#2563EB", AccentHover: "#3B82F6", PreviewSwatch: "#38BDF8"),
+        // =========================================================================
+        // SOFT TEMALAR — Göz yormayan, düşük kontrastlı, uzun kullanıma uygun tonlar
+        // =========================================================================
+        new("SoftSlate", "Okyanus Arduvaz", "Dengeli, sakin kurumsal koyu ton", "Soft", IsLight: false,
+            Canvas: "#0D1117", Sidebar: "#11161F", Header: "#0F141C",
+            Surface: "#161C26", Elevated: "#1E2633",
+            HeroStart: "#162235", HeroEnd: "#121822",
+            AccentSubtleBg: "#16253D", AccentSubtleBorder: "#26436E",
+            BorderSubtle: "#222B3A", BorderStrong: "#334155",
+            TextPrimary: "#E6EDF3", TextSecondary: "#94A3B8", TextMuted: "#64748B",
+            AccentPrimary: "#2563EB", AccentBright: "#60A5FA"),
 
-        new("SoftLavender", "Yumuşak Lavanta (Soft)", "Soft",
-            Canvas: "#13111C", Sidebar: "#181525", Header: "#161321",
-            Surface: "#1D192B", Elevated: "#262138", BorderSubtle: "#2D2742", BorderStrong: "#433A63",
-            TextPrimary: "#F5F3FF", TextSecondary: "#A79EC4", TextMuted: "#766D94",
-            AccentPrimary: "#7C3AED", AccentHover: "#8B5CF6", PreviewSwatch: "#C084FC"),
+        new("SoftNord", "Kuzey Buzulu (Nord)", "İskandinav mat mavi-gri, sıfır göz yorgunluğu", "Soft", IsLight: false,
+            Canvas: "#1B1F27", Sidebar: "#202530", Header: "#1E222B",
+            Surface: "#252B37", Elevated: "#2F3645",
+            HeroStart: "#273242", HeroEnd: "#222733",
+            AccentSubtleBg: "#263447", AccentSubtleBorder: "#3D5675",
+            BorderSubtle: "#313847", BorderStrong: "#434C5E",
+            TextPrimary: "#ECEFF4", TextSecondary: "#AEB8C8", TextMuted: "#7B8698",
+            AccentPrimary: "#4C78A8", AccentBright: "#88C0D0"),
 
-        new("SoftSage", "Adaçayı Orman (Soft)", "Soft",
-            Canvas: "#0C1411", Sidebar: "#101B17", Header: "#0E1814",
-            Surface: "#14221D", Elevated: "#1B2E27", BorderSubtle: "#213830", BorderStrong: "#315246",
-            TextPrimary: "#ECFDF5", TextSecondary: "#94B8A8", TextMuted: "#648577",
-            AccentPrimary: "#059669", AccentHover: "#10B981", PreviewSwatch: "#34D399"),
+        new("SoftMocha", "Kadife Lavanta", "Yumuşak gece moru ve pastel menekşe", "Soft", IsLight: false,
+            Canvas: "#15141D", Sidebar: "#1A1824", Header: "#171620",
+            Surface: "#201E2C", Elevated: "#2A273A",
+            HeroStart: "#27223C", HeroEnd: "#1C1A27",
+            AccentSubtleBg: "#2A2344", AccentSubtleBorder: "#4A3C78",
+            BorderSubtle: "#2D2A3E", BorderStrong: "#413C58",
+            TextPrimary: "#EFEFF8", TextSecondary: "#A6A0C0", TextMuted: "#756F91",
+            AccentPrimary: "#7C3AED", AccentBright: "#A78BFA"),
 
-        new("SoftLight", "Sıcak Gün Işığı (Soft Açık)", "Soft",
-            Canvas: "#F1F5F9", Sidebar: "#FFFFFF", Header: "#F8FAFC",
-            Surface: "#FFFFFF", Elevated: "#E2E8F0", BorderSubtle: "#CBD5E1", BorderStrong: "#94A3B8",
+        new("SoftSage", "Adaçayı & Çam", "Doğal mat yeşil-antrasit dinlendirici palet", "Soft", IsLight: false,
+            Canvas: "#111614", Sidebar: "#151C19", Header: "#131917",
+            Surface: "#1A2320", Elevated: "#222E2A",
+            HeroStart: "#1B2D26", HeroEnd: "#161E1B",
+            AccentSubtleBg: "#193028", AccentSubtleBorder: "#2A5445",
+            BorderSubtle: "#25332E", BorderStrong: "#354A42",
+            TextPrimary: "#E7F0EC", TextSecondary: "#97AEA5", TextMuted: "#688077",
+            AccentPrimary: "#059669", AccentBright: "#34D399"),
+
+        new("SoftPearl", "İnci Gün Işığı (Açık)", "Yumuşak kırık beyaz yüzeyler, keskin okunabilirlik", "Soft", IsLight: true,
+            Canvas: "#F3F5F8", Sidebar: "#FAFBFD", Header: "#F8FAFC",
+            Surface: "#FFFFFF", Elevated: "#EEF2F7",
+            HeroStart: "#EBF2FF", HeroEnd: "#F5F7FB",
+            AccentSubtleBg: "#E6EFFD", AccentSubtleBorder: "#B6D0FB",
+            BorderSubtle: "#DCE3EC", BorderStrong: "#B8C4D4",
             TextPrimary: "#0F172A", TextSecondary: "#475569", TextMuted: "#64748B",
-            AccentPrimary: "#2563EB", AccentHover: "#1D4ED8", PreviewSwatch: "#E2E8F0"),
+            AccentPrimary: "#2563EB", AccentBright: "#1D4ED8"),
 
-        // --- BELİRGİN TEMALAR (Keskin kontrast, güçlü vurgu) ---
-        new("VibrantCyber", "Siber Neon (Belirgin)", "Belirgin",
-            Canvas: "#05070E", Sidebar: "#080C18", Header: "#070B16",
-            Surface: "#0D1326", Elevated: "#141E3A", BorderSubtle: "#1B2B52", BorderStrong: "#0EA5E9",
-            TextPrimary: "#F8FAFC", TextSecondary: "#93C5FD", TextMuted: "#60A5FA",
-            AccentPrimary: "#0284C7", AccentHover: "#06B6D4", PreviewSwatch: "#00E5FF"),
+        // =========================================================================
+        // BELİRGİN TEMALAR — Nötr karbon yüzeyler + keskin, yüksek kontrastlı vurgu
+        // =========================================================================
+        new("VibrantWallpaper", "Duvar Kağıdı Dinamik", "Masaüstü duvar kağıdınızın baskın tonuna otomatik uyum", "Belirgin", IsLight: false,
+            Canvas: "#0B0E14", Sidebar: "#0F131C", Header: "#0D1119",
+            Surface: "#141A26", Elevated: "#1C2434",
+            HeroStart: "#16243B", HeroEnd: "#111620",
+            AccentSubtleBg: "#182842", AccentSubtleBorder: "#2D4F85",
+            BorderSubtle: "#212B3D", BorderStrong: "#384966",
+            TextPrimary: "#F8FAFC", TextSecondary: "#94A3B8", TextMuted: "#64748B",
+            AccentPrimary: "#2563EB", AccentBright: "#38BDF8"),
 
-        new("VibrantCrimson", "Kızıl Zırh (Belirgin)", "Belirgin",
-            Canvas: "#12090B", Sidebar: "#190C10", Header: "#160A0E",
-            Surface: "#211015", Elevated: "#2D161D", BorderSubtle: "#3D1D27", BorderStrong: "#E11D48",
-            TextPrimary: "#FFF1F2", TextSecondary: "#FDA4AF", TextMuted: "#FB7185",
-            AccentPrimary: "#E11D48", AccentHover: "#F43F5E", PreviewSwatch: "#F43F5E"),
+        new("VibrantCyber", "Obsidyen Siber", "Saf OLED siyah-karbon ve elektrik mavisi kontrastı", "Belirgin", IsLight: false,
+            Canvas: "#06080D", Sidebar: "#0A0D15", Header: "#080B12",
+            Surface: "#0F1420", Elevated: "#171F30",
+            HeroStart: "#0E2038", HeroEnd: "#0B0F19",
+            AccentSubtleBg: "#0E2540", AccentSubtleBorder: "#0284C7",
+            BorderSubtle: "#1A2438", BorderStrong: "#2B3D5E",
+            TextPrimary: "#F8FAFC", TextSecondary: "#94A3B8", TextMuted: "#64748B",
+            AccentPrimary: "#0284C7", AccentBright: "#38BDF8"),
 
-        new("VibrantAmber", "Altın Kehribar (Belirgin)", "Belirgin",
-            Canvas: "#110E08", Sidebar: "#18140B", Header: "#151109",
-            Surface: "#201A0F", Elevated: "#2C2415", BorderSubtle: "#3D311B", BorderStrong: "#D97706",
-            TextPrimary: "#FFFBEB", TextSecondary: "#FCD34D", TextMuted: "#D97706",
-            AccentPrimary: "#D97706", AccentHover: "#F59E0B", PreviewSwatch: "#F59E0B")
+        new("VibrantRuby", "Yakut Karbon", "Mat antrasit karbon üzerinde keskin yakut kırmızısı", "Belirgin", IsLight: false,
+            Canvas: "#0B0B0E", Sidebar: "#101014", Header: "#0D0D11",
+            Surface: "#16161C", Elevated: "#202028",
+            HeroStart: "#261219", HeroEnd: "#131318",
+            AccentSubtleBg: "#2B141C", AccentSubtleBorder: "#9F1239",
+            BorderSubtle: "#24242E", BorderStrong: "#3A3A4A",
+            TextPrimary: "#F8FAFC", TextSecondary: "#A1A1AA", TextMuted: "#71717A",
+            AccentPrimary: "#E11D48", AccentBright: "#FB7185"),
+
+        new("VibrantGold", "Titanyum Kehribar", "Koyu fırçalanmış titanyum ve sıcak altın vurgular", "Belirgin", IsLight: false,
+            Canvas: "#0C0C0E", Sidebar: "#111114", Header: "#0E0E11",
+            Surface: "#17171B", Elevated: "#222228",
+            HeroStart: "#261E10", HeroEnd: "#141418",
+            AccentSubtleBg: "#2B2111", AccentSubtleBorder: "#92400E",
+            BorderSubtle: "#26262E", BorderStrong: "#3F3F4A",
+            TextPrimary: "#FAFAFA", TextSecondary: "#A1A1AA", TextMuted: "#71717A",
+            AccentPrimary: "#D97706", AccentBright: "#FBBF24"),
+
+        new("VibrantEmerald", "Zümrüt Grafit", "Koyu grafit yüzeyler ve yüksek görünürlüklü zümrüt", "Belirgin", IsLight: false,
+            Canvas: "#080C0A", Sidebar: "#0C120F", Header: "#0A0F0D",
+            Surface: "#121A16", Elevated: "#1A2620",
+            HeroStart: "#11291F", HeroEnd: "#0E1512",
+            AccentSubtleBg: "#122E22", AccentSubtleBorder: "#047857",
+            BorderSubtle: "#1E2D26", BorderStrong: "#2E473B",
+            TextPrimary: "#F8FAFC", TextSecondary: "#9CA8A2", TextMuted: "#697871",
+            AccentPrimary: "#059669", AccentBright: "#34D399")
     ];
 
     public static AppThemePalette GetTheme(string? id) =>
         Themes.FirstOrDefault(t => t.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? Themes[0];
 
-    public static void ApplyTheme(Window window, string themeId, bool matchTitleBarToWallpaper)
+    public static MediaColor ApplyTheme(Window window, string? themeId, string? titleBarStyle)
     {
         var palette = GetTheme(themeId);
+        bool hasWp = TryExtractWallpaperHue(out double wpHue, out double wpSat, out MediaColor wpPreview);
+
+        // If user selected Dynamic Wallpaper theme, synthesize a clean studio palette from their wallpaper hue!
+        if (palette.Id.Equals("VibrantWallpaper", StringComparison.OrdinalIgnoreCase) && hasWp)
+        {
+            palette = BuildDynamicWallpaperPalette(wpHue, wpSat);
+        }
+
         var res = System.Windows.Application.Current.Resources;
 
         res["BgCanvas"] = BrushFromHex(palette.Canvas);
@@ -97,43 +162,96 @@ public static class ThemeService
         res["BgHeader"] = BrushFromHex(palette.Header);
         res["BgSurface"] = BrushFromHex(palette.Surface);
         res["BgElevated"] = BrushFromHex(palette.Elevated);
+        res["BgHover"] = BrushFromHex(palette.Elevated);
+        res["BgAccentSubtle"] = BrushFromHex(palette.AccentSubtleBg);
+        res["BorderAccentSubtle"] = BrushFromHex(palette.AccentSubtleBorder);
         res["BorderSubtle"] = BrushFromHex(palette.BorderSubtle);
         res["BorderStrong"] = BrushFromHex(palette.BorderStrong);
         res["TextPrimary"] = BrushFromHex(palette.TextPrimary);
         res["TextSecondary"] = BrushFromHex(palette.TextSecondary);
         res["TextMuted"] = BrushFromHex(palette.TextMuted);
         res["AccentBlue"] = BrushFromHex(palette.AccentPrimary);
-        res["AccentCyan"] = BrushFromHex(palette.AccentHover);
+        res["AccentCyan"] = BrushFromHex(palette.AccentBright);
+        res["HeroStartColor"] = ParseColor(palette.HeroStart);
+        res["HeroEndColor"] = ParseColor(palette.HeroEnd);
 
-        ApplyTitleBarColor(window, palette, matchTitleBarToWallpaper);
+        ApplyTitleBarColor(window, palette, titleBarStyle ?? "WallpaperSoft", hasWp, wpHue, wpSat);
+        return hasWp ? wpPreview : ParseColor(palette.AccentPrimary);
     }
 
-    public static void ApplyTitleBarColor(Window window, AppThemePalette palette, bool matchWallpaper)
+    private static AppThemePalette BuildDynamicWallpaperPalette(double h, double s)
+    {
+        double sSurf = Math.Clamp(s * 0.35, 0.08, 0.26);
+        double sAcc = Math.Clamp(Math.Max(s, 0.62), 0.55, 0.82);
+
+        return new AppThemePalette(
+            "VibrantWallpaper",
+            "Duvar Kağıdı Dinamik",
+            "Masaüstü duvar kağıdınızın baskın tonuna otomatik uyum",
+            "Belirgin",
+            IsLight: false,
+            Canvas: HexFromHsl(h, sSurf, 0.06),
+            Sidebar: HexFromHsl(h, sSurf, 0.08),
+            Header: HexFromHsl(h, sSurf, 0.07),
+            Surface: HexFromHsl(h, sSurf, 0.11),
+            Elevated: HexFromHsl(h, sSurf, 0.15),
+            HeroStart: HexFromHsl(h, Math.Clamp(sAcc * 0.55, 0.2, 0.45), 0.16),
+            HeroEnd: HexFromHsl(h, sSurf, 0.09),
+            AccentSubtleBg: HexFromHsl(h, Math.Clamp(sAcc * 0.5, 0.2, 0.42), 0.16),
+            AccentSubtleBorder: HexFromHsl(h, sAcc * 0.7, 0.34),
+            BorderSubtle: HexFromHsl(h, sSurf, 0.17),
+            BorderStrong: HexFromHsl(h, sSurf * 1.1, 0.26),
+            TextPrimary: "#F8FAFC",
+            TextSecondary: "#94A3B8",
+            TextMuted: "#64748B",
+            AccentPrimary: HexFromHsl(h, sAcc, 0.46),
+            AccentBright: HexFromHsl(h, Math.Min(0.90, sAcc + 0.08), 0.62));
+    }
+
+    public static void ApplyTitleBarColor(
+        Window window,
+        AppThemePalette palette,
+        string titleBarStyle,
+        bool hasWallpaper,
+        double wpHue,
+        double wpSat)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
         MediaColor captionColor;
-        if (matchWallpaper && TryExtractWallpaperColor(out var wpColor))
+        if (titleBarStyle == "ThemeUnified" || !hasWallpaper)
         {
-            captionColor = wpColor;
+            // Seamless frameless look matching the app's top header
+            captionColor = ParseColor(palette.Header);
+        }
+        else if (titleBarStyle == "WallpaperVibrant")
+        {
+            // Jewel-toned, balanced architectural accent from wallpaper hue (never muddy or neon-garish)
+            double sat = Math.Clamp(wpSat * 0.75, 0.22, 0.52);
+            double lum = palette.IsLight ? 0.86 : 0.22;
+            captionColor = ColorFromHsl(wpHue, sat, lum);
         }
         else
         {
-            captionColor = (MediaColor)System.Windows.Media.ColorConverter.ConvertFromString(palette.Header);
+            // WallpaperSoft (default): subtle, executive wallpaper-tinted dark/light bar that harmonizes with the app!
+            double sat = Math.Clamp(wpSat * 0.48, 0.10, 0.34);
+            double lum = palette.IsLight ? 0.93 : 0.12;
+            captionColor = ColorFromHsl(wpHue, sat, lum);
         }
 
-        // Compute optimal high-contrast text color (white vs dark charcoal)
         double luminance = (0.299 * captionColor.R + 0.587 * captionColor.G + 0.114 * captionColor.B) / 255.0;
         bool isDarkBar = luminance < 0.56;
         var textColor = isDarkBar
-            ? MediaColor.FromRgb(248, 250, 252)
+            ? MediaColor.FromRgb(241, 245, 249)
             : MediaColor.FromRgb(15, 23, 42);
+
+        var borderColor = ParseColor(palette.BorderSubtle);
 
         int darkMode = isDarkBar ? 1 : 0;
         int captionColorRef = ToColorRef(captionColor);
         int textColorRef = ToColorRef(textColor);
-        int borderColorRef = ToColorRef(captionColor);
+        int borderColorRef = ToColorRef(borderColor);
 
         try
         {
@@ -146,11 +264,15 @@ public static class ThemeService
     }
 
     /// <summary>
-    /// Reads the user's current Windows desktop wallpaper safely (read-only) and extracts its dominant harmonious color.
+    /// Extracts the clean dominant Hue (0..360) and Saturation (0..1) from the user's Desktop Wallpaper
+    /// using a 24-bin HSL Hue Histogram so multi-colored photos NEVER average out into muddy brown!
     /// </summary>
-    public static bool TryExtractWallpaperColor(out MediaColor color)
+    public static bool TryExtractWallpaperHue(out double dominantHue, out double dominantSat, out MediaColor previewColor)
     {
-        color = default;
+        dominantHue = 215;
+        dominantSat = 0.5;
+        previewColor = MediaColor.FromRgb(37, 99, 235);
+
         try
         {
             string? path = null;
@@ -172,39 +294,67 @@ public static class ThemeService
 
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var img = System.Drawing.Image.FromStream(fs, useEmbeddedColorManagement: false, validateImageData: false);
-            using var thumb = new Bitmap(48, 48);
+            using var thumb = new Bitmap(56, 56);
             using (var g = Graphics.FromImage(thumb))
             {
-                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Low;
-                g.DrawImage(img, 0, 0, 48, 48);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                g.DrawImage(img, 0, 0, 56, 56);
             }
 
-            double rSum = 0, gSum = 0, bSum = 0, weightSum = 0;
-            for (int y = 0; y < 48; y++)
+            const int bins = 24;
+            var binWeight = new double[bins];
+            var binHueSin = new double[bins];
+            var binHueCos = new double[bins];
+            var binSatSum = new double[bins];
+            int chromaticPixels = 0;
+
+            for (int y = 0; y < 56; y++)
             {
-                for (int x = 0; x < 48; x++)
+                for (int x = 0; x < 56; x++)
                 {
                     var px = thumb.GetPixel(x, y);
-                    // Prefer colorful/mid-tone pixels over pure black/white so the wallpaper's real color shines through
-                    int max = Math.Max(px.R, Math.Max(px.G, px.B));
-                    int min = Math.Min(px.R, Math.Min(px.G, px.B));
-                    double sat = max > 0 ? (max - min) / (double)max : 0;
-                    double w = 0.25 + (sat * 2.5);
+                    RgbToHsl(px.R, px.G, px.B, out double h, out double s, out double l);
 
-                    rSum += px.R * w;
-                    gSum += px.G * w;
-                    bSum += px.B * w;
-                    weightSum += w;
+                    // Ignore near-black, near-white, and desaturated grey noise
+                    if (l < 0.08 || l > 0.92 || s < 0.12) continue;
+                    chromaticPixels++;
+
+                    // Favor rich mid-luminance & saturated colors
+                    double midLumFactor = 1.0 - Math.Abs(l - 0.5) * 1.2;
+                    double weight = Math.Max(0.1, s * Math.Max(0.2, midLumFactor));
+
+                    int bin = Math.Clamp((int)(h / (360.0 / bins)), 0, bins - 1);
+                    double rad = h * Math.PI / 180.0;
+                    binWeight[bin] += weight;
+                    binHueSin[bin] += Math.Sin(rad) * weight;
+                    binHueCos[bin] += Math.Cos(rad) * weight;
+                    binSatSum[bin] += s * weight;
                 }
             }
 
-            if (weightSum <= 0) return false;
+            // Monochrome / greyscale wallpaper fallback -> sleek neutral slate
+            if (chromaticPixels < 35)
+            {
+                dominantHue = 215;
+                dominantSat = 0.08;
+                previewColor = ColorFromHsl(215, 0.12, 0.45);
+                return true;
+            }
 
-            byte r = (byte)Math.Clamp((int)Math.Round(rSum / weightSum), 0, 255);
-            byte gCol = (byte)Math.Clamp((int)Math.Round(gSum / weightSum), 0, 255);
-            byte b = (byte)Math.Clamp((int)Math.Round(bSum / weightSum), 0, 255);
+            int bestBin = 0;
+            for (int i = 1; i < bins; i++)
+            {
+                if (binWeight[i] > binWeight[bestBin]) bestBin = i;
+            }
 
-            color = MediaColor.FromRgb(r, gCol, b);
+            double wTot = binWeight[bestBin];
+            double avgRad = Math.Atan2(binHueSin[bestBin] / wTot, binHueCos[bestBin] / wTot);
+            double deg = avgRad * 180.0 / Math.PI;
+            if (deg < 0) deg += 360.0;
+
+            dominantHue = deg;
+            dominantSat = Math.Clamp(binSatSum[bestBin] / wTot, 0.18, 0.85);
+            previewColor = ColorFromHsl(dominantHue, Math.Clamp(dominantSat, 0.45, 0.78), 0.52);
             return true;
         }
         catch
@@ -213,8 +363,65 @@ public static class ThemeService
         }
     }
 
+    private static void RgbToHsl(byte rByte, byte gByte, byte bByte, out double h, out double s, out double l)
+    {
+        double r = rByte / 255.0, g = gByte / 255.0, b = bByte / 255.0;
+        double max = Math.Max(r, Math.Max(g, b));
+        double min = Math.Min(r, Math.Min(g, b));
+        l = (max + min) / 2.0;
+
+        if (Math.Abs(max - min) < 0.0001)
+        {
+            h = 0;
+            s = 0;
+            return;
+        }
+
+        double d = max - min;
+        s = l > 0.5 ? d / (2.0 - max - min) : d / (max + min);
+
+        if (Math.Abs(max - r) < 0.0001)
+            h = ((g - b) / d + (g < b ? 6.0 : 0.0)) * 60.0;
+        else if (Math.Abs(max - g) < 0.0001)
+            h = ((b - r) / d + 2.0) * 60.0;
+        else
+            h = ((r - g) / d + 4.0) * 60.0;
+    }
+
+    public static MediaColor ColorFromHsl(double h, double s, double l)
+    {
+        h = ((h % 360.0) + 360.0) % 360.0;
+        s = Math.Clamp(s, 0.0, 1.0);
+        l = Math.Clamp(l, 0.0, 1.0);
+
+        double c = (1.0 - Math.Abs(2.0 * l - 1.0)) * s;
+        double x = c * (1.0 - Math.Abs((h / 60.0) % 2.0 - 1.0));
+        double m = l - c / 2.0;
+
+        double r1, g1, b1;
+        if (h < 60) { r1 = c; g1 = x; b1 = 0; }
+        else if (h < 120) { r1 = x; g1 = c; b1 = 0; }
+        else if (h < 180) { r1 = 0; g1 = c; b1 = x; }
+        else if (h < 240) { r1 = 0; g1 = x; b1 = c; }
+        else if (h < 300) { r1 = x; g1 = 0; b1 = c; }
+        else { r1 = c; g1 = 0; b1 = x; }
+
+        byte r = (byte)Math.Clamp((int)Math.Round((r1 + m) * 255.0), 0, 255);
+        byte g = (byte)Math.Clamp((int)Math.Round((g1 + m) * 255.0), 0, 255);
+        byte b = (byte)Math.Clamp((int)Math.Round((b1 + m) * 255.0), 0, 255);
+        return MediaColor.FromRgb(r, g, b);
+    }
+
+    private static string HexFromHsl(double h, double s, double l)
+    {
+        var c = ColorFromHsl(h, s, l);
+        return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+    }
+
     private static int ToColorRef(MediaColor c) => c.R | (c.G << 8) | (c.B << 16);
 
-    private static SolidColorBrush BrushFromHex(string hex) =>
-        new((MediaColor)System.Windows.Media.ColorConverter.ConvertFromString(hex));
+    private static MediaColor ParseColor(string hex) =>
+        (MediaColor)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+
+    private static SolidColorBrush BrushFromHex(string hex) => new(ParseColor(hex));
 }
