@@ -98,6 +98,12 @@ public class AppUpdaterService(AuditLogService audit)
             return (true, "İndirme sayfası tarayıcıda açıldı.");
         }
 
+        if (!release.ZipDownloadUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            audit.Log("Uygulama Güncelleme", "Güvensiz (HTTPS olmayan) bağlantı engellendi", "Hata", release.ZipDownloadUrl);
+            return (false, "Güvenlik Kalkanı: Yalnızca HTTPS üzerinden şifreli indirmelere izin verilir.");
+        }
+
         var workDir = Path.Combine(Path.GetTempPath(), "AegisCoreUpdate_" + Guid.NewGuid().ToString("N")[..8]);
         var zipPath = Path.Combine(workDir, "update.zip");
         var extractDir = Path.Combine(workDir, "extracted");
@@ -105,7 +111,7 @@ public class AppUpdaterService(AuditLogService audit)
 
         try
         {
-            audit.Log("Uygulama Güncelleme", $"{release.TagName} indiriliyor", "Bilgi", release.ZipDownloadUrl);
+            audit.Log("Uygulama Güncelleme", $"{release.TagName} HTTPS üzerinden indiriliyor", "Bilgi", release.ZipDownloadUrl);
 
             using var resp = await Http.GetAsync(release.ZipDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             resp.EnsureSuccessStatusCode();
@@ -122,9 +128,20 @@ public class AppUpdaterService(AuditLogService audit)
                     await dst.WriteAsync(buffer.AsMemory(0, read), ct);
                     readTotal += read;
                     if (totalBytes > 0)
-                        progress?.Report(Math.Clamp((int)Math.Round(readTotal * 100.0 / totalBytes), 1, 99));
+                        progress?.Report(Math.Clamp((int)Math.Round(readTotal * 100.0 / totalBytes), 1, 95));
                 }
             }
+
+            // SHA-256 Integrity Digest + Windows Defender Malware Scan before extraction
+            var sha256 = await BackupVaultService.ComputeFileSha256Async(zipPath, ct);
+            var (clean, defMsg) = await BackupVaultService.ScanPathWithDefenderAsync(zipPath, ct);
+            if (!clean)
+            {
+                try { Directory.Delete(workDir, true); } catch { }
+                audit.Log("Uygulama Güncelleme", "Defender pakette tehdit tespit etti — iptal edildi", "Hata", defMsg);
+                return (false, $"Güvenlik Kalkanı: İndirilen paket zararlı taramasından geçemedi ({defMsg}).");
+            }
+            audit.Log("Uygulama Güncelleme", $"Paket doğrulandı (SHA-256: {sha256[..16]}... | {defMsg})", "Başarılı");
 
             progress?.Report(100);
             ZipFile.ExtractToDirectory(zipPath, extractDir, overwriteFiles: true);

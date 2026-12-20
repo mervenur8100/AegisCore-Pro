@@ -340,4 +340,194 @@ public class MaintenanceToolsService(AuditLogService audit)
             output.Length > 200 ? output[..200] : output);
         return (cmd.Success, string.IsNullOrWhiteSpace(output) ? "Doğrulama tamamlandı." : output);
     }
+
+    // --- GAMING & ESSENTIAL RUNTIME LIBRARIES DETECTOR & SILENT INSTALLER ---
+
+    public List<GameRuntimeItem> InspectGameRuntimes()
+    {
+        var list = new List<GameRuntimeItem>();
+        var sys32 = Environment.GetFolderPath(Environment.SpecialFolder.System);
+
+        // 1. DirectX End-User Runtime (DirectX 9/10/11/12 Legacy & XInput)
+        bool hasDx9 = File.Exists(Path.Combine(sys32, "d3dx9_43.dll")) && File.Exists(Path.Combine(sys32, "XInput1_3.dll"));
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "Microsoft.DirectX",
+            Name = "DirectX End-User Runtime (9.0c / 11 / 12)",
+            Purpose = "Oyun grafik ve XInput kontrolcü kütüphaneleri (d3dx9_43, XInput1_3)",
+            IsInstalled = hasDx9,
+            InstalledVersion = hasDx9 ? "DirectX 12 + 9.0c Tam" : "Temel DX12 (DX9 Eksik)",
+            StatusText = hasDx9 ? "Kurulu" : "Eksik",
+            IsSelected = !hasDx9
+        });
+
+        // 2. Visual C++ 2015-2022 Redistributable (x64)
+        var (vc64Ok, vc64Ver) = CheckVcRedist(@"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64");
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "Microsoft.VCRedist.2015+.x64",
+            Name = "Microsoft Visual C++ 2015–2022 (64-bit)",
+            Purpose = "Modern AAA oyunlar ve 64-bit uygulamalar (vcruntime140.dll)",
+            IsInstalled = vc64Ok,
+            InstalledVersion = vc64Ok ? vc64Ver : "-",
+            StatusText = vc64Ok ? "Kurulu" : "Eksik",
+            IsSelected = !vc64Ok
+        });
+
+        // 3. Visual C++ 2015-2022 Redistributable (x86)
+        var (vc86Ok, vc86Ver) = CheckVcRedist(@"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86");
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "Microsoft.VCRedist.2015+.x86",
+            Name = "Microsoft Visual C++ 2015–2022 (32-bit)",
+            Purpose = "Steam/Epic başlatıcıları ve 32-bit oyun bileşenleri",
+            IsInstalled = vc86Ok,
+            InstalledVersion = vc86Ok ? vc86Ver : "-",
+            StatusText = vc86Ok ? "Kurulu" : "Eksik",
+            IsSelected = !vc86Ok
+        });
+
+        // 4. Visual C++ 2013 Redistributable (x64)
+        var (vc13Ok, vc13Ver) = CheckVcRedist(@"SOFTWARE\Wow6432Node\Microsoft\VisualStudio\12.0\VC\Runtimes\x64");
+        if (!vc13Ok) vc13Ok = File.Exists(Path.Combine(sys32, "msvcp120.dll"));
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "Microsoft.VCRedist.2013.x64",
+            Name = "Microsoft Visual C++ 2013 (64-bit)",
+            Purpose = "Klasik oyun motorları (Unreal Engine 3/4, msvcp120.dll)",
+            IsInstalled = vc13Ok,
+            InstalledVersion = vc13Ok ? (string.IsNullOrWhiteSpace(vc13Ver) ? "12.0" : vc13Ver) : "-",
+            StatusText = vc13Ok ? "Kurulu" : "Eksik",
+            IsSelected = !vc13Ok
+        });
+
+        // 5. .NET Framework 4.8 / 4.8.1
+        var (net48Ok, net48Ver) = CheckNetFramework48();
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "Microsoft.DotNet.Framework.DeveloperPack_4",
+            Name = "Microsoft .NET Framework 4.8+",
+            Purpose = "Windows masaüstü yazılımları ve oyun başlatıcıları",
+            IsInstalled = net48Ok,
+            InstalledVersion = net48Ver,
+            StatusText = net48Ok ? "Kurulu" : "Eksik",
+            IsSelected = false,
+            CanInstallViaWinget = !net48Ok
+        });
+
+        // 6. .NET Desktop Runtime 8.0 LTS (x64)
+        var (net8Ok, net8Ver) = CheckDotNetDesktopRuntime("8.");
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "Microsoft.DotNet.DesktopRuntime.8",
+            Name = "Microsoft .NET Desktop Runtime 8 LTS (x64)",
+            Purpose = "Modern .NET 8 masaüstü uygulamaları ve araçları",
+            IsInstalled = net8Ok,
+            InstalledVersion = net8Ok ? net8Ver : "-",
+            StatusText = net8Ok ? "Kurulu" : "Eksik",
+            IsSelected = !net8Ok
+        });
+
+        // 7. OpenAL 3D Audio Library
+        bool hasOpenAl = File.Exists(Path.Combine(sys32, "OpenAL32.dll"));
+        list.Add(new GameRuntimeItem
+        {
+            WingetId = "CreativeTechnology.OpenAL",
+            Name = "OpenAL 3D Ses Kütüphanesi",
+            Purpose = "3D çevresel oyun ses motoru (OpenAL32.dll)",
+            IsInstalled = hasOpenAl,
+            InstalledVersion = hasOpenAl ? "OpenAL32 Aktif" : "-",
+            StatusText = hasOpenAl ? "Kurulu" : "Eksik",
+            IsSelected = !hasOpenAl
+        });
+
+        return list;
+    }
+
+    public async Task<(int installed, int failed, string message)> InstallGameRuntimesAsync(
+        IReadOnlyCollection<GameRuntimeItem> selectedItems,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default)
+    {
+        int ok = 0;
+        int fail = 0;
+
+        foreach (var item in selectedItems)
+        {
+            if (ct.IsCancellationRequested) break;
+            item.StatusText = "Kuruluyor...";
+            statusProgress?.Report($"Oyun/Sistem bileşeni sessizce kuruluyor: {item.Name}...");
+            audit.Log("Oyun Bileşenleri", $"{item.Name} ({item.WingetId}) sessizce kuruluyor", "Bilgi");
+
+            var cmd = await SafeCommandRunner.RunProcessAsync(
+                "winget",
+                ["install", "--id", item.WingetId, "--exact", "--silent", "--disable-interactivity", "--accept-package-agreements", "--accept-source-agreements"],
+                240000,
+                ct);
+
+            if (cmd.Success)
+            {
+                ok++;
+                item.IsInstalled = true;
+                item.IsSelected = false;
+                item.StatusText = "Kuruldu";
+                audit.Log("Oyun Bileşenleri", $"{item.Name} başarıyla kuruldu", "Başarılı");
+            }
+            else
+            {
+                fail++;
+                item.StatusText = "Hata";
+                audit.Log("Oyun Bileşenleri", $"{item.Name} kurulamadı", "Uyarı", cmd.StandardError.Trim());
+            }
+        }
+
+        return (ok, fail, $"Oyun ve sistem kütüphaneleri işlemi tamamlandı — Başarılı: {ok}, Hatalı: {fail}.");
+    }
+
+    private static (bool installed, string version) CheckVcRedist(string subKeyPath)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false);
+            if (key == null) return (false, "-");
+            var inst = key.GetValue("Installed") is int i && i == 1;
+            if (!inst) return (false, "-");
+            var maj = key.GetValue("Major");
+            var min = key.GetValue("Minor");
+            var bld = key.GetValue("Bld");
+            return (true, $"{maj}.{min}.{bld}");
+        }
+        catch { return (false, "-"); }
+    }
+
+    private static (bool installed, string version) CheckNetFramework48()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", writable: false);
+            if (key?.GetValue("Release") is int rel && rel >= 528040)
+            {
+                string ver = rel >= 533320 ? "4.8.1" : "4.8";
+                return (true, ver);
+            }
+            return (false, "-");
+        }
+        catch { return (false, "-"); }
+    }
+
+    private static (bool installed, string version) CheckDotNetDesktopRuntime(string prefix)
+    {
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "shared", "Microsoft.WindowsDesktop.App");
+            if (!Directory.Exists(dir)) return (false, "-");
+            var match = Directory.GetDirectories(dir)
+                .Select(Path.GetFileName)
+                .Where(n => n != null && n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(n => n)
+                .FirstOrDefault();
+            return match != null ? (true, match) : (false, "-");
+        }
+        catch { return (false, "-"); }
+    }
 }

@@ -59,10 +59,22 @@ public class HardwareHealthItem
     public string ComponentType { get; set; } = "";
     public string ModelName { get; set; } = "-";
     public int HealthPercent { get; set; } = 100;
-    public string HealthLabel => HealthPercent >= 85 ? "Mükemmel" : (HealthPercent >= 65 ? "İyi / Dikkat" : "Riskli");
+    public string HealthLabel => HealthPercent >= 90 ? "Mükemmel" : (HealthPercent >= 70 ? "İyi / Dikkat" : "Riskli");
     public string HealthPercentText => $"%{HealthPercent}";
-    public string BarColor => HealthPercent >= 85 ? "#22C55E" : (HealthPercent >= 65 ? "#F59E0B" : "#EF4444");
+    public string BadgeText => $"{HealthLabel} %{HealthPercent}";
+    public string BarColor => HealthPercent >= 90 ? "#10B981" : (HealthPercent >= 70 ? "#F59E0B" : "#EF4444");
     public string Diagnostics { get; set; } = "";
+    public string IconGlyph => ComponentType switch
+    {
+        var s when s.Contains("İşlemci", StringComparison.OrdinalIgnoreCase) || s.Contains("CPU", StringComparison.OrdinalIgnoreCase) => "\uE950",
+        var s when s.Contains("Ekran", StringComparison.OrdinalIgnoreCase) || s.Contains("GPU", StringComparison.OrdinalIgnoreCase) => "\uE7F4",
+        var s when s.Contains("Anakart", StringComparison.OrdinalIgnoreCase) || s.Contains("BIOS", StringComparison.OrdinalIgnoreCase) => "\uE964",
+        var s when s.Contains("Bellek", StringComparison.OrdinalIgnoreCase) || s.Contains("RAM", StringComparison.OrdinalIgnoreCase) => "\uE9D9",
+        var s when s.Contains("Disk", StringComparison.OrdinalIgnoreCase) || s.Contains("Depolama", StringComparison.OrdinalIgnoreCase) || s.Contains("SSD", StringComparison.OrdinalIgnoreCase) => "\uEDA2",
+        var s when s.Contains("Ağ", StringComparison.OrdinalIgnoreCase) => "\uE839",
+        var s when s.Contains("Pil", StringComparison.OrdinalIgnoreCase) => "\uEBB5",
+        _ => "\uE90F"
+    };
 }
 
 public class DiskVolumeInfo
@@ -80,7 +92,10 @@ public class DiskVolumeInfo
 public class HardwareComponentItem
 {
     public string Category { get; set; } = "";
+    public string Brand { get; set; } = "-";
     public string Name { get; set; } = "-";
+    public string TemperatureText { get; set; } = "-";
+    public string DriverVersionText { get; set; } = "-";
     public string Details { get; set; } = "-";
     public string Status { get; set; } = "Tamam";
     public int HealthPercent { get; set; } = 100;
@@ -116,7 +131,35 @@ public class InstalledDriverInfo
     public int ErrorCode { get; set; }
 
     public bool IsOutdatedWarning => ParsedDate.HasValue && ParsedDate.Value < DateTime.Now.AddYears(-2);
-    public string SignedText => IsSigned ? "İmzalı" : "İmzasız";
+    public bool IsWhql => IsSigned && (Signer.Contains("Hardware Compatibility", StringComparison.OrdinalIgnoreCase) ||
+                                       Signer.Contains("Microsoft Windows", StringComparison.OrdinalIgnoreCase));
+    public string SignedText => IsWhql ? "WHQL İmzalı" : (IsSigned ? "Dijital İmzalı" : "İmzasız");
+    public string VenDevCode
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(HardwareId) || HardwareId == "-") return "-";
+            var m = System.Text.RegularExpressions.Regex.Match(HardwareId, @"(VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|VID_[0-9A-F]{4}&PID_[0-9A-F]{4})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return m.Success ? m.Value.ToUpperInvariant() : HardwareId;
+        }
+    }
+    public string HardwareDomain
+    {
+        get
+        {
+            var c = (DeviceClass ?? "").ToLowerInvariant();
+            if (c.Contains("display")) return "Ekran Kartı (GPU)";
+            if (c.Contains("net")) return "Ağ (Wi-Fi / Ethernet)";
+            if (c.Contains("bluetooth")) return "Bluetooth";
+            if (c.Contains("media") || c.Contains("audio") || c.Contains("sound")) return "Ses & Medya";
+            if (c.Contains("camera") || c.Contains("image")) return "Kamera & Görüntü";
+            if (c.Contains("print")) return "Yazıcı";
+            if (c.Contains("hdc") || c.Contains("scsi") || c.Contains("disk") || c.Contains("nvme")) return "Depolama";
+            if (c.Contains("usb") || c.Contains("hid") || c.Contains("keyboard") || c.Contains("mouse")) return "USB & Çevre Birimi";
+            if (c.Contains("system")) return "Anakart & Yonga Seti";
+            return string.IsNullOrWhiteSpace(DeviceClass) ? "Diğer" : DeviceClass;
+        }
+    }
     public string StatusText => ErrorCode != 0
         ? $"Hata (Kod {ErrorCode})"
         : (IsOutdatedWarning ? "Eski Tarihli" : "Sağlıklı");
@@ -195,7 +238,20 @@ public class UpdateCandidate : INotifyPropertyChanged
     public string Description { get; set; } = "";
     public string Source { get; set; } = "Windows Update (Resmi)";
     public string? WingetId { get; set; }
+    public string? PipPackageName { get; set; }
+    public string? CustomCmdUpgrade { get; set; }
     public string OfficialDownloadUrl { get; set; } = "";
+    public string MatchedHardwareId { get; set; } = "-";
+    public bool IsWhqlVerified { get; set; } = true;
+    public bool IsCritical { get; set; } = true;
+    public bool SupportsCmdUpgrade =>
+        !string.IsNullOrWhiteSpace(CustomCmdUpgrade) ||
+        !string.IsNullOrWhiteSpace(PipPackageName) ||
+        !string.IsNullOrWhiteSpace(WingetId) ||
+        UpdateId == "DEFENDER_SIGNATURE_UPDATE";
+    public string SecurityBadge => Category == "Sürücü"
+        ? (IsWhqlVerified ? "WHQL + HTTPS" : "İmzalı + HTTPS")
+        : "HTTPS + Hash";
 
     public string SizeText => SizeMb > 0 ? $"{SizeMb:F1} MB" : "-";
 
@@ -382,4 +438,61 @@ public class AppSettings
     public string ThemeId { get; set; } = "SoftSlate";
     public bool MatchTitleBarToWallpaper { get; set; } = true;
     public string TitleBarStyle { get; set; } = "WallpaperSoft"; // WallpaperSoft, WallpaperVibrant, ThemeUnified
+    public bool WhqlOnlyMode { get; set; } = true;
+    public bool AutoBackupBeforeInstall { get; set; } = true;
+    public bool NotifyOnlyCritical { get; set; } = false;
+}
+
+public class IgnoredDriverItem
+{
+    public string Key { get; set; } = ""; // UpdateId or normalized HardwareId
+    public string Title { get; set; } = "";
+    public string HardwareId { get; set; } = "-";
+    public string PinnedVersion { get; set; } = "-";
+    public string Reason { get; set; } = "Kullanıcı tarafından mevcut sürümde sabitlendi";
+    public DateTime IgnoredAt { get; set; } = DateTime.Now;
+    public string DateDisplay => IgnoredAt.ToString("dd.MM.yyyy HH:mm");
+}
+
+public class GameRuntimeItem : INotifyPropertyChanged
+{
+    private bool _isSelected;
+    private string _statusText = "Kontrol Ediliyor";
+
+    public string WingetId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Purpose { get; set; } = "";
+    public string InstalledVersion { get; set; } = "-";
+    public bool IsInstalled { get; set; }
+    public bool CanInstallViaWinget { get; set; } = true;
+
+    public string StatusText
+    {
+        get => _statusText;
+        set
+        {
+            if (_statusText != value)
+            {
+                _statusText = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

@@ -1,12 +1,17 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using DriverGuard.Models;
 using DriverGuard.Services;
@@ -36,8 +41,13 @@ public partial class MainWindow : Window
     private List<InstalledDriverInfo> _allInstalledDrivers = [];
     private List<UpdateCandidate> _allUpdates = [];
     private List<DriverStorePackage> _allStorePackages = [];
+    private List<GameRuntimeItem> _gameRuntimes = [];
+    private List<ActiveNetworkConnection> _allNetworkConnections = [];
+
     private readonly Queue<int> _cpuHistory = new();
     private readonly Queue<int> _ramHistory = new();
+    private readonly Queue<int> _netHistory = new();
+    private readonly Queue<string> _consoleLines = new();
     private int _telemetryTickCount;
     private bool _telemetryRunning;
     private string _processSortBy = "RAM";
@@ -49,10 +59,16 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<BackupRecord> _backups = [];
     private readonly ObservableCollection<SecurityFinding> _securityFindings = [];
     private readonly ObservableCollection<ActiveNetworkConnection> _networkConnections = [];
+    private readonly ObservableCollection<AuditLogEntry> _visibleAuditEntries = [];
 
     private string _updateCategoryFilter = "All";
     private string _driverStatusFilter = "All";
     private string _storeStatusFilter = "All";
+    private string _tcpRiskFilter = "All";
+    private string _auditCategoryFilter = "All";
+
+    private TaskCompletionSource<bool>? _modalTcs;
+    private ActiveNetworkConnection? _inspectedSocket;
 
     private readonly DispatcherTimer _monitorTimer = new();
     private readonly DispatcherTimer _securityTimer = new();
@@ -77,13 +93,20 @@ public partial class MainWindow : Window
         _appUpdater = new AppUpdaterService(_audit);
         _settings = _settingsService.Load();
 
+        // Normalize legacy v4/v5 theme & title bar IDs into v7.0 design-tokens IDs seamlessly
+        _settings.ThemeId = ThemeService.NormalizeThemeId(_settings.ThemeId);
+        _settings.TitleBarStyle = ThemeService.NormalizeTitleBarMode(_settings.TitleBarStyle);
+
         UpdatesGrid.ItemsSource = _visibleUpdates;
         DriverStoreGrid.ItemsSource = _visibleStorePackages;
         VaultGrid.ItemsSource = _backups;
         SecurityFindingsGrid.ItemsSource = _securityFindings;
         NetworkConnectionsGrid.ItemsSource = _networkConnections;
-        AuditLogGrid.ItemsSource = _audit.Entries;
+        AuditLogGrid.ItemsSource = _visibleAuditEntries;
         VaultPathText.Text = $"Yedekleme Kasası Konumu: {_vaultService.VaultRootPath}";
+
+        _audit.Entries.CollectionChanged += AuditEntries_CollectionChanged;
+        ApplyAuditFilter();
 
         SoftThemesControl.ItemsSource = ThemeService.Themes.Where(t => t.Group == "Soft").ToList();
         VibrantThemesControl.ItemsSource = ThemeService.Themes.Where(t => t.Group == "Belirgin").ToList();
@@ -104,14 +127,15 @@ public partial class MainWindow : Window
             SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         };
 
-        // Populate EVERY hardware, security, and health % field INSTANTLY (< 20ms) via native Win32/Registry!
+        // Instant (< 20ms) native Win32/Registry hardware & health snapshot
         _currentOverview = _systemInspector.InspectInstantNative();
         RenderSystemOverview(_currentOverview);
         UpdateDashboardKpisAndHealth();
         StartupAppsGrid.ItemsSource = _toolsService.GetStartupApps();
         UpdateHistoryGrid.ItemsSource = _vaultService.LoadUpdateHistory();
+        IgnoreListGrid.ItemsSource = _vaultService.LoadIgnoreList();
+        RefreshGameRuntimesUi();
 
-        // Support silent tray startup when launched with --minimized at Windows boot
         if (Environment.GetCommandLineArgs().Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)))
         {
             ShowInTaskbar = true;
@@ -120,7 +144,7 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
-            await Task.Delay(450); // Let window paint & accept instant clicks before starting background scans
+            await Task.Delay(400);
             _ = CheckForAppUpdateAsync(manual: false);
             await RunFullScanAsync(isBackground: false);
         };
@@ -130,19 +154,235 @@ public partial class MainWindow : Window
     private static System.Windows.Media.Brush ResBrush(string key) =>
         System.Windows.Application.Current.Resources[key] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Transparent;
 
+    // =========================================================================
+    // FRAMELESS WINDOW CONTROLS
+    // =========================================================================
+
+    private void MinimizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void MaximizeRestoreWindow_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e)
+    {
+        if (MaxRestoreIcon == null) return;
+        bool isMax = WindowState == WindowState.Maximized;
+        MaxRestoreIcon.Text = isMax ? "\uE923" : "\uE922";
+        MainShellRoot.Margin = isMax ? new Thickness(6) : new Thickness(0);
+    }
+
+    // =========================================================================
+    // TOUCH 3: FROSTED GLASS MODAL & TOAST NOTIFICATION ENGINE (ZERO MessageBox)
+    // =========================================================================
+
+    private void SetBackdropBlur(bool active)
+    {
+        MainShellRoot.Effect = active ? new BlurEffect { Radius = 12, KernelType = KernelType.Gaussian } : null;
+    }
+
+    private Task<bool> ShowGlassConfirmAsync(
+        string title,
+        string body,
+        string confirmText = "Onayla ve Devam Et",
+        string? cancelText = "Vazgeç",
+        string? monoDetails = null,
+        bool isDanger = false,
+        string iconGlyph = "\uEA18")
+    {
+        _modalTcs?.TrySetResult(false);
+        _modalTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        ModalTitleText.Text = title;
+        ModalBodyText.Text = body;
+        ModalIconGlyph.Text = iconGlyph;
+        ModalIconGlyph.Foreground = isDanger ? ResBrush("AccentRed") : ResBrush("AccentCyan");
+        ModalIconBadge.BorderBrush = isDanger ? ResBrush("AccentRed") : ResBrush("BorderAccentSubtle");
+
+        if (!string.IsNullOrWhiteSpace(monoDetails))
+        {
+            ModalMonoDetailText.Text = monoDetails;
+            ModalMonoDetailBorder.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ModalMonoDetailBorder.Visibility = Visibility.Collapsed;
+        }
+
+        if (string.IsNullOrWhiteSpace(cancelText))
+        {
+            ModalCancelButton.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            ModalCancelButton.Content = cancelText;
+            ModalCancelButton.Visibility = Visibility.Visible;
+        }
+
+        ModalConfirmButton.Content = confirmText;
+        ModalConfirmButton.Style = (Style)System.Windows.Application.Current.Resources[isDanger ? "DangerButton" : "PrimaryButton"];
+
+        SetBackdropBlur(true);
+        GlassModalOverlay.Visibility = Visibility.Visible;
+        return _modalTcs.Task;
+    }
+
+    private Task ShowGlassNoticeAsync(string title, string body, string? monoDetails = null, bool isWarning = false) =>
+        ShowGlassConfirmAsync(
+            title,
+            body,
+            confirmText: "Tamam",
+            cancelText: null,
+            monoDetails: monoDetails,
+            isDanger: isWarning,
+            iconGlyph: isWarning ? "\uE7BA" : "\uEA18");
+
+    private void CloseGlassModal(bool result)
+    {
+        GlassModalOverlay.Visibility = Visibility.Collapsed;
+        if (SocketModalOverlay.Visibility != Visibility.Visible)
+            SetBackdropBlur(false);
+        _modalTcs?.TrySetResult(result);
+    }
+
+    private void ModalConfirm_Click(object sender, RoutedEventArgs e) => CloseGlassModal(true);
+
+    private void ModalCancel_Click(object sender, RoutedEventArgs e) => CloseGlassModal(false);
+
+    private void ShowToast(string title, string message, string kind = "info")
+    {
+        Dispatcher.InvokeAsync(async () =>
+        {
+            while (ToastHostPanel.Children.Count >= 3)
+                ToastHostPanel.Children.RemoveAt(0);
+
+            var accentBrush = kind switch
+            {
+                "success" => ResBrush("AccentGreen"),
+                "warn" => ResBrush("AccentAmber"),
+                "danger" => ResBrush("AccentRed"),
+                _ => ResBrush("AccentCyan")
+            };
+
+            string glyph = kind switch
+            {
+                "success" => "\uE73E",
+                "warn" => "\uE7BA",
+                "danger" => "\uE783",
+                _ => "\uE946"
+            };
+
+            var tx = new TranslateTransform(40, 0);
+            var progressBar = new Border
+            {
+                Height = 3,
+                CornerRadius = new CornerRadius(1.5),
+                Background = accentBrush,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                Width = 328,
+                Margin = new Thickness(0, 9, 0, 0)
+            };
+
+            var contentStack = new StackPanel();
+            var topRow = new DockPanel();
+            var iconTxt = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = (System.Windows.Media.FontFamily)System.Windows.Application.Current.Resources["IconFont"],
+                FontSize = 14,
+                Foreground = accentBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 9, 0)
+            };
+            DockPanel.SetDock(iconTxt, Dock.Left);
+            topRow.Children.Add(iconTxt);
+            topRow.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 12.8,
+                FontWeight = FontWeights.Bold,
+                Foreground = ResBrush("TextPrimary"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            contentStack.Children.Add(topRow);
+            contentStack.Children.Add(new TextBlock
+            {
+                Text = message,
+                FontSize = 11.5,
+                Foreground = ResBrush("TextSecondary"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(23, 3, 0, 0)
+            });
+            contentStack.Children.Add(progressBar);
+
+            var card = new Border
+            {
+                Background = ResBrush("BgSidebar"),
+                BorderBrush = accentBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(13),
+                Padding = new Thickness(14, 11, 14, 9),
+                Margin = new Thickness(0, 8, 0, 0),
+                Opacity = 0,
+                RenderTransform = tx,
+                Child = contentStack
+            };
+
+            ToastHostPanel.Children.Add(card);
+
+            card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(36, 0, TimeSpan.FromMilliseconds(200))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            progressBar.BeginAnimation(WidthProperty, new DoubleAnimation(328, 0, TimeSpan.FromMilliseconds(3500)));
+
+            await Task.Delay(3500);
+            card.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(220)));
+            await Task.Delay(230);
+            ToastHostPanel.Children.Remove(card);
+        });
+    }
+
+    private void AppendToolsConsole(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            var stamp = DateTime.Now.ToString("HH:mm:ss");
+            _consoleLines.Enqueue($"[{stamp}] {message}");
+            while (_consoleLines.Count > 45) _consoleLines.Dequeue();
+            ToolsConsoleOutputText.Text = string.Join("\n", _consoleLines);
+            ToolsConsoleScrollViewer?.ScrollToEnd();
+        });
+    }
+
+    private void ClearToolsConsole_Click(object sender, RoutedEventArgs e)
+    {
+        _consoleLines.Clear();
+        ToolsConsoleOutputText.Text = "> Konsol temizlendi. Arka plan gizli CMD ve bakım çıktıları burada canlı görüntülenir.";
+    }
+
+    // =========================================================================
+    // PRIVILEGE, TRAY & TIMERS
+    // =========================================================================
+
     private void UpdatePrivilegeBadge()
     {
         var isAdmin = SafeCommandRunner.IsAdministrator();
         if (isAdmin)
         {
-            SecurityBadgeBorder.Background = ResBrush("BgAccentSubtle");
-            SecurityBadgeBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74));
+            SecurityBadgeBorder.Background = ResBrush("TrustBannerBg");
+            SecurityBadgeBorder.BorderBrush = ResBrush("TrustBannerBorder");
             SecurityBadgeIcon.Text = "\uEA18";
-            SecurityBadgeIcon.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74));
+            SecurityBadgeIcon.Foreground = ResBrush("TrustBannerText");
             SecurityBadgeTitle.Text = "Yönetici Modu (Güvenli)";
             SecurityBadgeTitle.Foreground = ResBrush("TextPrimary");
-            SecurityBadgeDesc.Text = "Sürücü kurulumu, temizlik ve geri yükleme aktif.";
+            SecurityBadgeDesc.Text = "Kurulum, temizlik ve yedek geri yükleme yetkisi aktif.";
             ElevateButton.Visibility = Visibility.Collapsed;
+            AdminActiveBadge.Visibility = Visibility.Visible;
         }
         else
         {
@@ -152,8 +392,9 @@ public partial class MainWindow : Window
             SecurityBadgeIcon.Foreground = ResBrush("AccentCyan");
             SecurityBadgeTitle.Text = "Korumalı Salt-Okunur Mod";
             SecurityBadgeTitle.Foreground = ResBrush("TextPrimary");
-            SecurityBadgeDesc.Text = "Sistem dosyalarına dokunulmaz. Kurulum/temizlik için yönetici izni istenir.";
+            SecurityBadgeDesc.Text = "Onay olmadan sistemde değişiklik yapılmaz.";
             ElevateButton.Visibility = Visibility.Visible;
+            AdminActiveBadge.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -171,7 +412,7 @@ public partial class MainWindow : Window
         {
             Icon = trayIco,
             Visible = true,
-            Text = "AegisCore Pro — Sürücü & Sızma Kalkanı"
+            Text = "AegisCore Pro v7.0 — Sistem, Sürücü & Sızma Kalkanı"
         };
 
         var menu = new Forms.ContextMenuStrip();
@@ -219,8 +460,8 @@ public partial class MainWindow : Window
             Hide();
             _trayIcon?.ShowBalloonTip(
                 3000,
-                "AegisCore Pro Arka Planda Koruyor",
-                "Sürücü güncellemeleri ve sızma kalkanı düzenli olarak izlenmeye devam edecek.",
+                "AegisCore Pro v7.0 Arka Planda Koruyor",
+                "WHQL sürücü güncellemeleri ve sızma kalkanı düzenli olarak izlenmeye devam edecek.",
                 Forms.ToolTipIcon.Info);
             return;
         }
@@ -259,7 +500,6 @@ public partial class MainWindow : Window
                 var isDashVisible = ViewDashboard.Visibility == Visibility.Visible;
                 var isProcVisible = ViewProcesses.Visibility == Visibility.Visible;
 
-                // Run ALL OS/Network sampling on a background thread so UI clicks are 100% instantaneous!
                 if (isDashVisible)
                 {
                     var sample = await Task.Run(() =>
@@ -287,12 +527,15 @@ public partial class MainWindow : Window
                     LiveNetSpeedText.Text = $"↓ {MaintenanceToolsService.FormatSpeed(sample.downKbps)}  ↑ {MaintenanceToolsService.FormatSpeed(sample.upKbps)}";
                     DashUptimeText.Text = $"Çalışma Süresi: {sample.up}  |  Son Başlatma: {_currentOverview.LastBootTime}";
 
+                    int netPct = (int)Math.Clamp((sample.downKbps + sample.upKbps) / 120.0, 4, 100);
                     PushHistory(_cpuHistory, sample.cpu, 30);
                     PushHistory(_ramHistory, sample.percent, 30);
-                    DrawSparkline(CpuSparkLine, CpuSparkCanvas, _cpuHistory);
-                    DrawSparkline(RamSparkLine, RamSparkCanvas, _ramHistory);
+                    PushHistory(_netHistory, netPct, 30);
 
-                    // Sample NVIDIA GPU every 8 seconds (zero lag!)
+                    DrawAreaSparkline(CpuSparkLine, CpuSparkArea, CpuSparkCanvas, _cpuHistory);
+                    DrawAreaSparkline(RamSparkLine, RamSparkArea, RamSparkCanvas, _ramHistory);
+                    DrawAreaSparkline(NetSparkLine, NetSparkArea, NetSparkCanvas, _netHistory);
+
                     if (_telemetryTickCount % 4 == 1)
                     {
                         var gpu = await _toolsService.SampleNvidiaGpuAsync();
@@ -300,22 +543,26 @@ public partial class MainWindow : Window
                         {
                             LiveGpuTempText.Text = $"NVIDIA GPU: {gpu.TempC}°C  •  Yük: %{gpu.UtilizationPercent}";
                             LiveGpuTempText.Foreground = gpu.TempC >= 85
-                                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113))
-                                : (gpu.TempC >= 75
-                                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36))
-                                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)));
+                                ? ResBrush("AccentRed")
+                                : (gpu.TempC >= 75 ? ResBrush("AccentAmber") : ResBrush("AccentCyan"));
                             LiveGpuSubText.Text = $"VRAM: {gpu.MemoryUsedMb} / {gpu.MemoryTotalMb} MB" +
                                                   (!string.IsNullOrWhiteSpace(gpu.PowerWatts) ? $"  •  Güç: {gpu.PowerWatts}W" : "");
+                            foreach (var g in _currentOverview.Gpus.Where(x =>
+                                         x.Name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
+                                         x.Brand.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                g.TemperatureText = $"{gpu.TempC}°C";
+                            }
                         }
                         else
                         {
                             LiveGpuTempText.Text = "Ağ Trafiği Canlı İzleniyor";
+                            LiveGpuTempText.Foreground = ResBrush("TextPrimary");
                             LiveGpuSubText.Text = "Harici NVIDIA sensörü uyku modunda veya algılanmadı";
                         }
                     }
                 }
 
-                // Only sample process list when the Processes tab is open!
                 if (isProcVisible)
                 {
                     await RefreshProcessListAsync();
@@ -335,22 +582,29 @@ public partial class MainWindow : Window
         while (queue.Count > maxCount) queue.Dequeue();
     }
 
-    private static void DrawSparkline(System.Windows.Shapes.Polyline line, Canvas canvas, Queue<int> values)
+    private static void DrawAreaSparkline(System.Windows.Shapes.Polyline line, System.Windows.Shapes.Polygon area, Canvas canvas, Queue<int> values)
     {
         var w = canvas.ActualWidth > 10 ? canvas.ActualWidth : 240;
-        var h = canvas.ActualHeight > 10 ? canvas.ActualHeight : 44;
-        var pts = new PointCollection();
+        var h = canvas.ActualHeight > 10 ? canvas.ActualHeight : 48;
         var arr = values.ToArray();
         if (arr.Length == 0) return;
+
+        var linePts = new PointCollection();
+        var areaPts = new PointCollection { new(0, h) };
 
         double step = arr.Length > 1 ? w / (arr.Length - 1) : w;
         for (int i = 0; i < arr.Length; i++)
         {
             double x = i * step;
-            double y = h - ((arr[i] / 100.0) * (h - 4)) - 2;
-            pts.Add(new System.Windows.Point(x, y));
+            double y = h - ((arr[i] / 100.0) * (h - 6)) - 3;
+            var pt = new System.Windows.Point(x, y);
+            linePts.Add(pt);
+            areaPts.Add(pt);
         }
-        line.Points = pts;
+        areaPts.Add(new System.Windows.Point((arr.Length - 1) * step, h));
+
+        line.Points = linePts;
+        area.Points = areaPts;
     }
 
     private void ConfigureMonitorTimer()
@@ -360,17 +614,18 @@ public partial class MainWindow : Window
 
         if (_settings.AutoMonitorEnabled)
         {
-            var minutes = Math.Clamp(_settings.CheckIntervalMinutes, 15, 1440);
+            var minutes = Math.Clamp(_settings.CheckIntervalMinutes, 15, 10080);
             _monitorTimer.Interval = TimeSpan.FromMinutes(minutes);
             _monitorTimer.Tick += MonitorTimer_Tick;
             _monitorTimer.Start();
-            SidebarMonitorStatus.Text = $"Sürekli İzleme: Her {minutes} dk";
-            MonitorDot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 197, 94));
+            var label = minutes >= 10080 ? "Haftalık" : minutes >= 1440 ? "Günlük" : minutes >= 60 ? $"Her {minutes / 60} saat" : $"Her {minutes} dk";
+            SidebarMonitorStatus.Text = $"Sürekli İzleme: {label}";
+            MonitorDot.Fill = ResBrush("AccentGreen");
         }
         else
         {
             SidebarMonitorStatus.Text = "Sürekli İzleme: Kapalı";
-            MonitorDot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139));
+            MonitorDot.Fill = ResBrush("TextMuted");
         }
     }
 
@@ -388,17 +643,32 @@ public partial class MainWindow : Window
         _isBusy = busy;
         GlobalProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         FullScanButton.IsEnabled = !busy;
+        FullScanBtnText.Text = busy ? "Taranıyor..." : "Tüm Taramayı Başlat";
         HeaderStatusText.Text = statusText;
+
+        if (busy)
+        {
+            ScanBtnRotate.BeginAnimation(RotateTransform.AngleProperty,
+                new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever });
+        }
+        else
+        {
+            ScanBtnRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            ScanBtnRotate.Angle = 0;
+        }
     }
+
+    // =========================================================================
+    // FULL SYSTEM, WHQL DRIVER & SECURITY SCAN
+    // =========================================================================
 
     private async Task RunFullScanAsync(bool isBackground)
     {
         if (_isBusy) return;
         try
         {
-            SetBusy(true, "Sistem, donanım kaynakları, sürücü deposu ve resmi güncellemeler taranıyor...");
+            SetBusy(true, "Sistem, donanım kaynakları, sürücü deposu ve resmi WHQL güncellemeleri taranıyor...");
 
-            // Run independent scans in PARALLEL for maximum speed!
             var sysTask = _systemInspector.InspectAsync();
             var drvTask = _driverService.GetInstalledDriversAsync();
             var secTask = _securityShield.RunDeepSecurityScanAsync();
@@ -414,9 +684,8 @@ public partial class MainWindow : Window
 
             RenderSecurityReport(secTask.Result, isBackground);
 
-            // Next run Driver Store analysis + Online Update scan in parallel
             var storeTask = _driverService.AnalyzeDriverStoreAsync(_allInstalledDrivers);
-            var updTask = _driverService.ScanUpdatesAsync(_settings.IncludeAppUpdates);
+            var updTask = _driverService.ScanUpdatesAsync(_settings.IncludeAppUpdates, _allInstalledDrivers, _vaultService);
             await Task.WhenAll(storeTask, updTask);
 
             _allStorePackages = storeTask.Result;
@@ -426,7 +695,9 @@ public partial class MainWindow : Window
             var unusedCount = _allStorePackages.Count(p => p.Usage == DriverPackageUsage.UnusedOrphan);
             CleanupSummaryText.Text = $"Toplam {_allStorePackages.Count} OEM paketi — Eski sürüm: {oldCount}, Kullanılmayan: {unusedCount}.";
 
-            _allUpdates = updTask.Result;
+            _allUpdates = _settings.WhqlOnlyMode
+                ? updTask.Result.Where(u => u.Category != "Sürücü" || u.IsWhqlVerified).ToList()
+                : updTask.Result;
             foreach (var u in _allUpdates)
                 u.PropertyChanged += (_, _) => UpdateSelectionCounters();
             ApplyUpdateFilter();
@@ -441,20 +712,30 @@ public partial class MainWindow : Window
             UpdateDashboardKpisAndHealth();
             SidebarLastCheck.Text = $"Son tarama: {DateTime.Now:HH:mm}";
             SetBusy(false, $"Tarama tamamlandı ({DateTime.Now:HH:mm:ss}) — Tüm veriler resmi salt-okunur API'lerle doğrulandı.");
+            ApplyUpdateFilter(); // Refresh empty-state visibility after _isBusy clears
 
-            if (isBackground && _settings.NotifyOnUpdates && (_allUpdates.Count > 0 || oldCount > 0))
+            var hasCritUpdates = _allUpdates.Any(u => u.IsCritical);
+            var shouldNotify = _settings.NotifyOnlyCritical ? hasCritUpdates : (_allUpdates.Count > 0 || oldCount > 0);
+            if (isBackground && _settings.NotifyOnUpdates && shouldNotify)
             {
                 _trayIcon?.ShowBalloonTip(
                     5000,
-                    "DriverGuard Pro Güncelleme Bildirimi",
-                    $"{drvUpdCount} sürücü, {winUpdCount} sistem, {appUpdCount} uygulama güncellemesi ve {oldCount} eski sürücü tespit edildi.",
+                    "AegisCore Pro Güncelleme Bildirimi",
+                    $"{drvUpdCount} WHQL sürücü, {winUpdCount} sistem, {appUpdCount} uygulama güncellemesi tespit edildi.",
                     Forms.ToolTipIcon.Info);
+            }
+            else if (!isBackground)
+            {
+                ShowToast("Tam Tarama Tamamlandı",
+                    $"{_allInstalledDrivers.Count} sürücü ve {_currentOverview.HardwareHealthItems.Count} donanım denetlendi ({_allUpdates.Count} güncelleme).",
+                    "success");
             }
         }
         catch (Exception ex)
         {
             _audit.Log("Genel", "Tarama sırasında hata oluştu", "Hata", ex.Message);
             SetBusy(false, $"Tarama hatası: {ex.Message}");
+            ShowToast("Tarama Uyarısı", ex.Message, "warn");
         }
     }
 
@@ -462,14 +743,17 @@ public partial class MainWindow : Window
     {
         KpiUpdatesCount.Text = _allUpdates.Count.ToString();
         var drvCount = _allUpdates.Count(u => u.Category == "Sürücü");
-        KpiUpdatesSub.Text = drvCount > 0 ? $"{drvCount} yeni sürücü mevcut" : "Sürücüler güncel";
+        KpiUpdatesSub.Text = drvCount > 0 ? $"{drvCount} WHQL sürücü mevcut" : "Tüm WHQL sürücüler güncel";
 
         NavUpdatesBadge.Visibility = _allUpdates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NavUpdatesBadgeText.Text = _allUpdates.Count.ToString();
 
         KpiDriversCount.Text = _allInstalledDrivers.Count.ToString();
         var errDrivers = _allInstalledDrivers.Count(d => d.ErrorCode != 0);
-        KpiDriversSub.Text = errDrivers > 0 ? $"{errDrivers} aygıtta sürücü uyarısı" : "Tüm aygıtlar sağlıklı";
+        var threatCount = _lastSecurityReport.CriticalCount + _lastSecurityReport.WarningCount;
+        KpiDriversSub.Text = errDrivers > 0
+            ? $"{errDrivers} aygıtta sürücü uyarısı"
+            : $"{threatCount} Tehdit · Tüm aygıtlar sağlıklı";
 
         var cleanable = _allStorePackages.Count(p => p.IsSafeCandidate);
         KpiOldDriversCount.Text = cleanable.ToString();
@@ -480,7 +764,6 @@ public partial class MainWindow : Window
         var totalBackupMb = _backups.Sum(b => b.SizeBytes) / (1024.0 * 1024.0);
         KpiBackupsSub.Text = _backups.Count > 0 ? $"Toplam {totalBackupMb:F1} MB yedekli" : "Tek tıkla geri yüklenebilir";
 
-        // Calculate System Health Score (0-100)
         int score = 100;
         var notes = new List<string>();
         if (errDrivers > 0)
@@ -490,18 +773,18 @@ public partial class MainWindow : Window
         }
         if (drvCount > 0)
         {
-            score -= Math.Min(20, drvCount * 5);
+            score -= Math.Min(18, drvCount * 4);
             notes.Add($"{drvCount} sürücü güncellemesi");
         }
         var winUpds = _allUpdates.Count(u => u.Category == "Windows");
         if (winUpds > 0)
         {
-            score -= Math.Min(15, winUpds * 5);
+            score -= Math.Min(12, winUpds * 4);
             notes.Add($"{winUpds} Windows güncellemesi");
         }
         if (cleanable > 5)
         {
-            score -= 5;
+            score -= 4;
             notes.Add($"{cleanable} eski/kullanılmayan sürücü paketi");
         }
         if (_currentOverview.DefenderStatus.Contains("Devre Dışı"))
@@ -519,24 +802,29 @@ public partial class MainWindow : Window
         HealthScoreText.Text = score.ToString();
         HealthProgressBar.Value = score;
 
-        if (score >= 85)
+        System.Windows.Media.Brush ringBrush;
+        if (score >= 90)
         {
             HealthHeadline.Text = "Sistem Sağlığı Mükemmel";
-            HealthProgressBar.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 197, 94));
-            HealthScoreText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128));
+            ringBrush = ResBrush("AccentGreen");
+            ReactorOuterRing.Stroke = ResBrush("AccentCyan");
         }
-        else if (score >= 65)
+        else if (score >= 70)
         {
             HealthHeadline.Text = "Sistem İyi — Önerilen İyileştirmeler Mevcut";
-            HealthProgressBar.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
-            HealthScoreText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+            ringBrush = ResBrush("AccentAmber");
+            ReactorOuterRing.Stroke = ResBrush("AccentAmber");
         }
         else
         {
             HealthHeadline.Text = "Sistem Bakım ve Güncelleme Gerektiriyor";
-            HealthProgressBar.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68));
-            HealthScoreText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113));
+            ringBrush = ResBrush("AccentRed");
+            ReactorOuterRing.Stroke = ResBrush("AccentRed");
         }
+
+        HealthProgressBar.Foreground = ringBrush;
+        HealthScoreText.Foreground = ringBrush;
+        ReactorInnerRing.Stroke = ringBrush;
 
         HealthSubtext.Text = notes.Count == 0
             ? "Tüm donanım sürücüleri, güvenlik servisleri ve depolama birimleri sağlıklı görünüyor."
@@ -560,7 +848,7 @@ public partial class MainWindow : Window
         if (o.HardwareHealthItems.Count > 0)
         {
             var avgH = (int)Math.Round(o.HardwareHealthItems.Average(h => h.HealthPercent));
-            DashboardHealthSummaryStrip.Text = $"{o.HardwareHealthItems.Count} donanım bileşeni denetlendi — Ortalama Donanım Sağlığı: %{avgH} (CPU, GPU, Anakart, RAM, SSD, Ağ, Pil)";
+            DashboardHealthSummaryStrip.Text = $"{o.HardwareHealthItems.Count} donanım bileşeni denetlendi — Ortalama Donanım Sağlığı %{avgH}";
         }
         VendorLinksControl.ItemsSource = SystemInspectorService.BuildOfficialVendorLinks(o);
 
@@ -570,7 +858,6 @@ public partial class MainWindow : Window
         SecTpmVal.Text = o.TpmStatus;
         DashUptimeText.Text = $"Çalışma Süresi: {o.UptimeText}  |  Son Başlatma: {o.LastBootTime}";
 
-        // Structured Key-Value Lists for System & Hardware View
         SysIdentityList.ItemsSource = new List<KeyValueDetail>
         {
             new() { Label = "Bilgisayar Adı", Value = o.ComputerName },
@@ -603,7 +890,9 @@ public partial class MainWindow : Window
         HardwareComponentsGrid.ItemsSource = allComponents;
     }
 
-    // --- FILTERING & BULK SELECTION ---
+    // =========================================================================
+    // FILTERING, EMPTY STATES & NAVIGATION
+    // =========================================================================
 
     private void ApplyUpdateFilter()
     {
@@ -615,6 +904,13 @@ public partial class MainWindow : Window
         foreach (var item in filtered)
             _visibleUpdates.Add(item);
 
+        if (UpdatesEmptyStateCard != null)
+        {
+            bool showEmpty = !_isBusy && _visibleUpdates.Count == 0;
+            UpdatesEmptyStateCard.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
+            UpdatesGrid.Opacity = showEmpty ? 0.25 : 1.0;
+        }
+
         UpdateSelectionCounters();
         HighlightFilterPills();
     }
@@ -624,7 +920,7 @@ public partial class MainWindow : Window
         var selectedCount = _allUpdates.Count(u => u.IsSelected);
         UpdatesSelectedCountText.Text = $"{selectedCount} / {_allUpdates.Count} seçili";
         InstallUpdatesBtnText.Text = selectedCount > 0
-            ? $"Seçilenleri Kur ({selectedCount})"
+            ? $"Seçilenleri Güvenle Kur ({selectedCount})"
             : "Seçilenleri Güvenle Kur";
     }
 
@@ -646,6 +942,7 @@ public partial class MainWindow : Window
             seq = seq.Where(d =>
                 d.DeviceName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 d.HardwareId.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                d.VenDevCode.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 d.Provider.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 d.DeviceClass.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 d.InfName.Contains(q, StringComparison.OrdinalIgnoreCase));
@@ -684,15 +981,74 @@ public partial class MainWindow : Window
         HighlightFilterPills();
     }
 
+    private void ApplyTcpSearchAndFilter()
+    {
+        var q = TcpSearchBox?.Text?.Trim() ?? "";
+        IEnumerable<ActiveNetworkConnection> seq = _allNetworkConnections;
+
+        seq = _tcpRiskFilter switch
+        {
+            "Normal" => seq.Where(c => c.RiskLevel.Contains("Normal", StringComparison.OrdinalIgnoreCase) || c.RiskLevel.Contains("Güvenli", StringComparison.OrdinalIgnoreCase)),
+            "Suspicious" => seq.Where(c => !c.RiskLevel.Contains("Normal", StringComparison.OrdinalIgnoreCase) && !c.RiskLevel.Contains("Güvenli", StringComparison.OrdinalIgnoreCase)),
+            _ => seq
+        };
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            seq = seq.Where(c =>
+                c.ProcessName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                c.RemoteEndpoint.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                c.ExecutablePath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                c.ProcessId.ToString().Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _networkConnections.Clear();
+        foreach (var c in seq) _networkConnections.Add(c);
+        if (LiveConnectionsCountText != null)
+            LiveConnectionsCountText.Text = $"{_networkConnections.Count} / {_allNetworkConnections.Count} bağlantı";
+        HighlightFilterPills();
+    }
+
+    private void AuditEntries_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        Dispatcher.InvokeAsync(ApplyAuditFilter);
+    }
+
+    private void ApplyAuditFilter()
+    {
+        if (AuditSearchBox == null) return;
+        var q = AuditSearchBox.Text?.Trim() ?? "";
+        IEnumerable<AuditLogEntry> seq = _audit.Entries;
+
+        if (_auditCategoryFilter != "All")
+        {
+            seq = seq.Where(a => a.Category.Contains(_auditCategoryFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            seq = seq.Where(a =>
+                a.Category.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                a.Action.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                a.Details.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                a.Status.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _visibleAuditEntries.Clear();
+        foreach (var item in seq) _visibleAuditEntries.Add(item);
+        HighlightFilterPills();
+    }
+
     private void HighlightFilterPills()
     {
         var activeBg = ResBrush("BgAccentSubtle");
-        var activeBorder = ResBrush("AccentBlue");
+        var activeBorder = ResBrush("AccentCyan");
         var normalBg = ResBrush("BgSurface");
         var normalBorder = ResBrush("BorderSubtle");
 
-        void StylePill(System.Windows.Controls.Button btn, bool active)
+        void StylePill(System.Windows.Controls.Button? btn, bool active)
         {
+            if (btn == null) return;
             btn.Background = active ? activeBg : normalBg;
             btn.BorderBrush = active ? activeBorder : normalBorder;
         }
@@ -711,6 +1067,16 @@ public partial class MainWindow : Window
         StylePill(FilterStoreOld, _storeStatusFilter == "Old");
         StylePill(FilterStoreUnused, _storeStatusFilter == "Unused");
         StylePill(FilterStoreActive, _storeStatusFilter == "Active");
+
+        StylePill(FilterTcpAll, _tcpRiskFilter == "All");
+        StylePill(FilterTcpNormal, _tcpRiskFilter == "Normal");
+        StylePill(FilterTcpSuspicious, _tcpRiskFilter == "Suspicious");
+
+        StylePill(FilterAudAll, _auditCategoryFilter == "All");
+        StylePill(FilterAudTheme, _auditCategoryFilter == "Tema");
+        StylePill(FilterAudUpdate, _auditCategoryFilter == "Güncelleme");
+        StylePill(FilterAudStore, _auditCategoryFilter == "Sürücü");
+        StylePill(FilterAudSecurity, _auditCategoryFilter == "Güvenlik");
     }
 
     private void LoadBackupsIntoUi()
@@ -721,6 +1087,14 @@ public partial class MainWindow : Window
 
         var totalMb = _backups.Sum(b => b.SizeBytes) / (1024.0 * 1024.0);
         VaultStatsText.Text = $"Toplam {_backups.Count} yedek ({totalMb:F2} MB) — Sorun durumunda tek tıkla geri yüklenebilir.";
+
+        if (VaultEmptyStateCard != null)
+        {
+            bool empty = _backups.Count == 0;
+            VaultEmptyStateCard.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            VaultGrid.Opacity = empty ? 0.25 : 1.0;
+        }
+
         UpdateDashboardKpisAndHealth();
     }
 
@@ -729,6 +1103,9 @@ public partial class MainWindow : Window
         ChkAutoMonitor.IsChecked = _settings.AutoMonitorEnabled;
         ChkMinimizeTray.IsChecked = _settings.MinimizeToTray;
         ChkNotifications.IsChecked = _settings.NotifyOnUpdates;
+        ChkNotifyOnlyCritical.IsChecked = _settings.NotifyOnlyCritical;
+        ChkWhqlOnly.IsChecked = _settings.WhqlOnlyMode;
+        ChkAutoBackupBeforeInstall.IsChecked = _settings.AutoBackupBeforeInstall;
         ChkIncludeApps.IsChecked = _settings.IncludeAppUpdates;
         ChkStartWithWindows.IsChecked = _settings.StartWithWindows;
 
@@ -740,7 +1117,7 @@ public partial class MainWindow : Window
                 break;
             }
         }
-        if (CmbInterval.SelectedItem == null) CmbInterval.SelectedIndex = 1;
+        if (CmbInterval.SelectedItem == null) CmbInterval.SelectedIndex = 2;
     }
 
     private void SetActiveNav(string page)
@@ -760,13 +1137,13 @@ public partial class MainWindow : Window
         HeaderTitle.Text = page switch
         {
             "Dashboard" => "Genel Bakış",
-            "Updates" => "Sürücü & Sistem Güncelleme Merkezi",
-            "Security" => "AegisCore Sızma & Tehdit Kalkanı",
+            "Updates" => "Sürücü & Güncelleme Merkezi",
+            "Security" => "Sızma & Tehdit Kalkanı",
             "System" => "Sistem, Model & Donanım Envanteri",
             "Processes" => "Canlı Kaynak & Süreç Monitörü",
             "Cleanup" => "Eski & Kullanılmayan Sürücü Temizliği",
             "Vault" => "Yedekleme & Geri Yükleme Kasası",
-            "Tools" => "Bakım, Başlangıç & Ağ Araçları",
+            "Tools" => "Bakım & Araçlar",
             "Themes" => "Temalar & Görünüm Stüdyosu",
             "Settings" => "Sürekli İzleme & Güvenlik Denetim Günlüğü",
             _ => "AegisCore Pro"
@@ -774,13 +1151,15 @@ public partial class MainWindow : Window
 
         var activeBg = ResBrush("BgAccentSubtle");
         var activeFg = ResBrush("TextPrimary");
-        var clearBg = System.Windows.Media.Brushes.Transparent;
+        var activeBar = ResBrush("AccentCyan");
+        var clear = System.Windows.Media.Brushes.Transparent;
         var normalFg = ResBrush("TextSecondary");
 
         void StyleNav(System.Windows.Controls.Button b, bool active)
         {
-            b.Background = active ? activeBg : clearBg;
+            b.Background = active ? activeBg : clear;
             b.Foreground = active ? activeFg : normalFg;
+            b.BorderBrush = active ? activeBar : clear; // Drives the 3px glowing left neon bar!
         }
 
         StyleNav(NavDashboard, page == "Dashboard");
@@ -800,7 +1179,9 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- EVENT HANDLERS ---
+    // =========================================================================
+    // DASHBOARD QUICK ACTIONS
+    // =========================================================================
 
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
@@ -822,10 +1203,10 @@ public partial class MainWindow : Window
     private void HighlightPowerButtons()
     {
         var activeBg = ResBrush("AccentBlue");
-        var activeFg = System.Windows.Media.Brushes.White;
-        var normalBg = ResBrush("BgElevated");
-        var normalBorder = ResBrush("BorderStrong");
-        var normalFg = ResBrush("TextPrimary");
+        var activeFg = ResBrush("OnAccentText");
+        var normalBg = System.Windows.Media.Brushes.Transparent;
+        var normalBorder = System.Windows.Media.Brushes.Transparent;
+        var normalFg = ResBrush("TextSecondary");
 
         void StylePowerBtn(System.Windows.Controls.Button b, bool isCurrent)
         {
@@ -849,10 +1230,12 @@ public partial class MainWindow : Window
             var res = await _optimizerService.OptimizeRamSafeAsync();
             RamUsageLabel.Text = $"{res.AfterUsedGb:F1} / {res.TotalRamGb:F1} GB (%{res.AfterPercent})";
             RamProgressBar.Value = res.AfterPercent;
-            RamOptimizeStatusText.Text = res.FreedMb >= 10
+            var summary = res.FreedMb >= 10
                 ? $"{res.FreedMb:F0} MB serbest bırakıldı (%{res.BeforePercent} → %{res.AfterPercent}) — {res.TrimmedProcessCount} süreç rahatlatıldı."
                 : $"Bellek dengeli durumda (%{res.AfterPercent}) — {res.TrimmedProcessCount} süreç optimize edildi.";
+            RamOptimizeStatusText.Text = summary;
             HeaderStatusText.Text = res.Message;
+            ShowToast("RAM Rahatlatma Tamamlandı", summary, "success");
         }
         finally
         {
@@ -874,25 +1257,24 @@ public partial class MainWindow : Window
         var (ok, _, msg) = await _optimizerService.SetPowerModeAsync(mode);
         await RefreshPowerPlansAsync();
         HeaderStatusText.Text = msg;
-
-        if (!ok)
-        {
-            System.Windows.MessageBox.Show(msg, "DriverGuard Pro Güç Yönetimi", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
+        ShowToast("Güç & Performans Modu", msg, ok ? "success" : "warn");
     }
+
+    // =========================================================================
+    // PAGE 2: DRIVER UPDATES, HARDWARE IDs & IGNORE LIST
+    // =========================================================================
 
     private async void FindOldDriverUpdates_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        SetBusy(true, "Eski ve uyarılı sürücüler için çevrimiçi resmi güncel sürümler aranıyor...");
+        SetBusy(true, "Eski ve uyarılı sürücüler için çevrimiçi resmi WHQL güncel sürümler aranıyor...");
         try
         {
             if (_allInstalledDrivers.Count == 0)
                 _allInstalledDrivers = await _driverService.GetInstalledDriversAsync();
 
-            var (matched, oldCount) = await _driverService.FindUpdatesForOldDriversAsync(_allInstalledDrivers);
+            var (matched, oldCount) = await _driverService.FindUpdatesForOldDriversAsync(_allInstalledDrivers, _vaultService);
 
-            // Merge matched driver updates into _allUpdates (replace/add by UpdateId)
             var existingIds = _allUpdates.Select(u => u.UpdateId).ToHashSet();
             foreach (var m in matched)
             {
@@ -912,19 +1294,19 @@ public partial class MainWindow : Window
             }
 
             _updateCategoryFilter = "Sürücü";
+            SetBusy(false, $"Eski sürüm taraması tamamlandı: {matched.Count} güncel sürücü bulundu.");
             ApplyUpdateFilter();
             UpdateDashboardKpisAndHealth();
 
-            var summary = matched.Count > 0
-                ? $"{oldCount} eski/uyarılı sürücü incelendi ve {matched.Count} resmi güncel sürücü bulundu!\n\nBulunan sürücüler otomatik seçildi; 'Seçilenleri Kur' düğmesine basarak hemen güncelleyebilirsiniz."
-                : $"{oldCount} eski tarihli sürücü incelendi. Windows Update üzerinde şu an daha yeni bir sürücü paketi bulunmuyor.\n\nDilerseniz alt listeden herhangi bir sürücüyü seçip 'Katalogda Güncel Ara' ile doğrudan Microsoft Update Kataloğunda Donanım Kimliğiyle arama yapabilirsiniz.";
-
-            SetBusy(false, $"Eski sürüm taraması tamamlandı: {matched.Count} güncel sürücü bulundu.");
-            System.Windows.MessageBox.Show(summary, "Eski Sürüm Güncelleyici", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (matched.Count > 0)
+                ShowToast("WHQL Güncel Sürücüler Bulundu", $"{oldCount} eski sürücü incelendi, {matched.Count} güncel paket otomatik seçildi.", "success");
+            else
+                ShowToast("Eski Sürüm Taraması", $"{oldCount} eski tarihli sürücü incelendi; Windows Update üzerinde daha yeni paket bulunmuyor.", "info");
         }
         catch (Exception ex)
         {
             SetBusy(false, $"Eski sürüm tarama hatası: {ex.Message}");
+            ShowToast("Tarama Hatası", ex.Message, "danger");
         }
     }
 
@@ -932,28 +1314,30 @@ public partial class MainWindow : Window
     {
         if (InstalledDriversGrid.SelectedItem is not InstalledDriverInfo drv || string.IsNullOrWhiteSpace(drv.HardwareId) || drv.HardwareId == "-")
         {
-            System.Windows.MessageBox.Show("Lütfen Donanım Kimliğini (Hardware ID) kopyalamak istediğiniz sürücü satırını seçin.",
-                "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Aygıt Seçilmedi", "Lütfen Donanım Kimliğini (VEN/DEV) kopyalamak istediğiniz sürücü satırını seçin.", "warn");
             return;
         }
         System.Windows.Clipboard.SetText(drv.HardwareId);
         HeaderStatusText.Text = $"Donanım Kimliği kopyalandı: {drv.HardwareId}";
+        ShowToast("Donanım Kimliği Kopyalandı", drv.HardwareId, "success");
     }
 
     private void OpenSelectedDriverCatalog_Click(object sender, RoutedEventArgs e)
     {
         if (InstalledDriversGrid.SelectedItem is not InstalledDriverInfo drv)
         {
-            System.Windows.MessageBox.Show("Lütfen alt listeden güncelini aramak istediğiniz bir sürücü satırına tıklayın.",
-                "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Aygıt Seçilmedi", "Lütfen katalogda aramak istediğiniz bir sürücü satırına tıklayın.", "warn");
             return;
         }
 
         Process.Start(new ProcessStartInfo { FileName = drv.CatalogSearchUrl, UseShellExecute = true });
-        _audit.Log("Eski Sürüm Güncelleyici", $"Microsoft Update Kataloğu açıldı: {drv.DeviceName}", "Bilgi", drv.HardwareId);
+        _audit.Log("Güncelleme Tarama", $"Microsoft Update Kataloğu açıldı: {drv.DeviceName}", "Bilgi", drv.HardwareId);
+        ShowToast("Microsoft Update Kataloğu", $"{drv.DeviceName} için resmi katalog tarayıcıda açıldı.", "info");
     }
 
-    // --- DEEP SECURITY & INTRUSION SHIELD HANDLERS ---
+    // =========================================================================
+    // PAGE 3: SECURITY SHIELD & TCP SOCKET INSPECTOR GLASS MODAL
+    // =========================================================================
 
     private void RenderSecurityReport(SecurityScanReport report, bool notifyOnCritical)
     {
@@ -961,32 +1345,47 @@ public partial class MainWindow : Window
         _securityFindings.Clear();
         foreach (var f in report.Findings) _securityFindings.Add(f);
 
-        _networkConnections.Clear();
-        foreach (var c in report.Connections) _networkConnections.Add(c);
+        _allNetworkConnections = report.Connections.ToList();
+        ApplyTcpSearchAndFilter();
+
+        bool hasFindings = report.Findings.Count > 0;
+        SecurityCleanBanner.Visibility = hasFindings ? Visibility.Collapsed : Visibility.Visible;
+        SecurityFindingsGrid.Opacity = hasFindings ? 1.0 : 0.15;
 
         SecurityShieldHeadline.Text = report.RiskSummary;
         SecurityShieldHeadline.Foreground = report.CriticalCount > 0
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113))
-            : (report.WarningCount > 0
-                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36))
-                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128)));
+            ? ResBrush("AccentRed")
+            : (report.WarningCount > 0 ? ResBrush("AccentAmber") : ResBrush("AccentGreen"));
 
         SecurityShieldMetrics.Text =
-            $"Son tarama ({report.ScannedAt:HH:mm:ss}) — Süreç: {report.CheckedProcesses} | Çekirdek Sürücüsü: {report.CheckedDrivers} | " +
-            $"Başlangıç: {report.CheckedStartupItems} | WMI Aboneliği: {report.CheckedWmiSubscriptions} | TCP Bağlantı: {report.CheckedConnections}";
-
-        LiveConnectionsCountText.Text = $"{report.Connections.Count} aktif dış / izlenen bağlantı";
+            $"Son tarama ({report.ScannedAt:HH:mm:ss}) · Süreç: {report.CheckedProcesses} · Çekirdek: {report.CheckedDrivers} · " +
+            $"Başlangıç: {report.CheckedStartupItems} · WMI: {report.CheckedWmiSubscriptions} · TCP: {report.CheckedConnections}";
 
         var alertCount = report.CriticalCount + report.WarningCount;
-        NavSecurityBadge.Visibility = alertCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         NavSecurityBadgeText.Text = alertCount.ToString();
+        if (alertCount > 0)
+        {
+            NavSecurityBadge.Background = ResBrush("AccentRed");
+            NavSecurityBadge.BorderBrush = ResBrush("AccentRed");
+            NavSecurityBadgeText.Foreground = System.Windows.Media.Brushes.White;
+            TitleShieldDot.Fill = ResBrush("AccentAmber");
+            TitleShieldStatusText.Text = $"Kalkan Uyarısı · {alertCount} Anomali";
+        }
+        else
+        {
+            NavSecurityBadge.Background = ResBrush("TrustBannerBg");
+            NavSecurityBadge.BorderBrush = ResBrush("TrustBannerBorder");
+            NavSecurityBadgeText.Foreground = ResBrush("TrustBannerText");
+            TitleShieldDot.Fill = ResBrush("AccentGreen");
+            TitleShieldStatusText.Text = "Sistem Korunuyor · 0 Tehdit";
+        }
 
         if (notifyOnCritical && report.CriticalCount > 0 && _settings.NotifyOnUpdates)
         {
             _trayIcon?.ShowBalloonTip(
                 6000,
                 "AegisCore Pro — Güvenlik & Sızma Uyarısı",
-                $"{report.CriticalCount} kritik/yüksek güvenlik anomalisi tespit edildi! İncelemek için tıklayın.",
+                $"{report.CriticalCount} kritik güvenlik anomalisi tespit edildi!",
                 Forms.ToolTipIcon.Warning);
         }
     }
@@ -994,12 +1393,17 @@ public partial class MainWindow : Window
     private async Task RunSecurityShieldScanAsync(bool isBackground)
     {
         if (_isBusy) return;
-        if (!isBackground) SetBusy(true, "Derin sızma, çekirdek sürücü, WMI kalıcılık ve ağ taraması yapılıyor...");
+        if (!isBackground) SetBusy(true, "Derin sızma, çekirdek sürücü, WMI kalıcılık ve TCP soket taraması yapılıyor...");
         try
         {
             var report = await _securityShield.RunDeepSecurityScanAsync();
             RenderSecurityReport(report, isBackground);
-            if (!isBackground) SetBusy(false, $"Güvenlik kalkanı taraması tamamlandı: {report.RiskSummary}");
+            UpdateDashboardKpisAndHealth();
+            if (!isBackground)
+            {
+                SetBusy(false, $"Güvenlik kalkanı taraması tamamlandı: {report.RiskSummary}");
+                ShowToast("Güvenlik Kalkanı", report.RiskSummary, report.CriticalCount > 0 ? "danger" : "success");
+            }
         }
         catch (Exception ex)
         {
@@ -1015,37 +1419,133 @@ public partial class MainWindow : Window
         SetBusy(true, "Windows Defender imzaları güncelleniyor ve çekirdek hızlı taraması başlatılıyor...");
         var (ok, msg) = await _securityShield.TriggerDefenderQuickScanAsync();
         SetBusy(false, ok ? "Windows Defender hızlı taraması tamamlandı." : "Defender taraması başlatılamadı.");
-        System.Windows.MessageBox.Show(msg, "AegisCore Pro — Defender Entegrasyonu", MessageBoxButton.OK,
-            ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        await ShowGlassNoticeAsync("Windows Defender Çekirdek Taraması", msg, isWarning: !ok);
     }
 
-    private void KillSelectedFindingProcess_Click(object sender, RoutedEventArgs e)
+    private async void KillSelectedFindingProcess_Click(object sender, RoutedEventArgs e)
     {
         if (SecurityFindingsGrid.SelectedItem is not SecurityFinding finding || !finding.ProcessId.HasValue)
         {
-            System.Windows.MessageBox.Show("Lütfen çalışan bir sürece (PID) bağlı bir bulgu satırı seçin.",
-                "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Süreç Seçilmedi", "Lütfen çalışan bir sürece (PID) bağlı bir anomali satırı seçin.", "warn");
             return;
         }
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"'{finding.Target}' (PID: {finding.ProcessId}) sürecini sonlandırmak istediğinize emin misiniz?\n\nYol: {finding.PathOrDetail}",
+        var confirmed = await ShowGlassConfirmAsync(
             "Şüpheli Süreci Sonlandır",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            $"'{finding.Target}' (PID: {finding.ProcessId}) sürecini güvenli şekilde sonlandırmak istediğinize emin misiniz?",
+            confirmText: "Süreci Sonlandır",
+            monoDetails: $"PID: {finding.ProcessId}\nKategori: {finding.Category}\nYol: {finding.PathOrDetail}",
+            isDanger: true,
+            iconGlyph: "\uE7BA");
 
-        if (confirm != MessageBoxResult.Yes) return;
+        if (!confirmed) return;
 
         if (_securityShield.TerminateProcessSafely(finding.ProcessId.Value, finding.Target))
         {
-            System.Windows.MessageBox.Show($"'{finding.Target}' süreci başarıyla sonlandırıldı.", "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Süreç Sonlandırıldı", $"'{finding.Target}' (PID {finding.ProcessId}) sonlandırıldı.", "success");
+            await RunSecurityShieldScanAsync(false);
         }
         else
         {
-            System.Windows.MessageBox.Show("Süreç sonlandırılamadı (zaten kapanmış veya Yönetici izni gerekiyor olabilir).",
-                "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowToast("İşlem Yapılamadı", "Süreç sonlandırılamadı (zaten kapanmış veya Yönetici izni gerekiyor).", "danger");
         }
     }
+
+    private void TcpRiskFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string tag)
+        {
+            _tcpRiskFilter = tag;
+            ApplyTcpSearchAndFilter();
+        }
+    }
+
+    private void TcpSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyTcpSearchAndFilter();
+
+    private void NetworkConnectionsGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e) => OpenSocketInspectorModal();
+
+    private void InspectSelectedSocket_Click(object sender, RoutedEventArgs e) => OpenSocketInspectorModal();
+
+    private void OpenSocketInspectorModal()
+    {
+        if (NetworkConnectionsGrid.SelectedItem is not ActiveNetworkConnection conn)
+        {
+            ShowToast("Soket Seçilmedi", "İncelemek istediğiniz aktif TCP bağlantı satırına tıklayın.", "info");
+            return;
+        }
+
+        _inspectedSocket = conn;
+        SockModalProcessText.Text = conn.ProcessName;
+        SockModalPidText.Text = conn.ProcessId.ToString();
+        SockModalRemoteText.Text = conn.RemoteEndpoint;
+        SockModalStateText.Text = conn.State;
+        SockModalRiskText.Text = conn.RiskLevel;
+        SockModalPathText.Text = string.IsNullOrWhiteSpace(conn.ExecutablePath) ? "Sistem Çekirdek Süreci / Erişim Kısıtlı" : conn.ExecutablePath;
+
+        string sigStatus = "Doğrulanamadı (Sistem / Korumalı Yol)";
+        bool sigValid = false;
+        if (!string.IsNullOrWhiteSpace(conn.ExecutablePath) && File.Exists(conn.ExecutablePath))
+        {
+            try
+            {
+#pragma warning disable SYSLIB0057
+                using var cert = X509Certificate.CreateFromSignedFile(conn.ExecutablePath);
+#pragma warning restore SYSLIB0057
+                var publisher = cert.Subject.Split(',')[0].Replace("CN=", "").Trim();
+                sigStatus = $"Dijital İmzalı ({publisher})";
+                sigValid = true;
+            }
+            catch
+            {
+                var fvi = FileVersionInfo.GetVersionInfo(conn.ExecutablePath);
+                sigStatus = !string.IsNullOrWhiteSpace(fvi.CompanyName)
+                    ? $"Gömülü İmza Yok (Üretici: {fvi.CompanyName})"
+                    : "Dijital İmza Bulunamadı (İmzasız Dosya)";
+            }
+        }
+        SockModalSignatureText.Text = sigStatus;
+        SockModalSignatureText.Foreground = sigValid ? ResBrush("AccentGreen") : ResBrush("AccentAmber");
+
+        SetBackdropBlur(true);
+        SocketModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void CloseSocketModal_Click(object sender, RoutedEventArgs e)
+    {
+        SocketModalOverlay.Visibility = Visibility.Collapsed;
+        if (GlassModalOverlay.Visibility != Visibility.Visible)
+            SetBackdropBlur(false);
+    }
+
+    private async void TerminateSocketProcess_Click(object sender, RoutedEventArgs e)
+    {
+        if (_inspectedSocket == null) return;
+        var sock = _inspectedSocket;
+        SocketModalOverlay.Visibility = Visibility.Collapsed;
+
+        var confirmed = await ShowGlassConfirmAsync(
+            "Bağlantıyı Kes & Süreci Sonlandır",
+            $"'{sock.ProcessName}' (PID: {sock.ProcessId}) sürecini sonlandırarak {sock.RemoteEndpoint} bağlantısını kesmek istiyor musunuz?",
+            confirmText: "Bağlantıyı Kes",
+            monoDetails: $"Süreç: {sock.ProcessName} (PID {sock.ProcessId})\nUzak Hedef: {sock.RemoteEndpoint}\nYol: {sock.ExecutablePath}",
+            isDanger: true);
+
+        if (!confirmed) return;
+
+        if (_securityShield.TerminateProcessSafely(sock.ProcessId, sock.ProcessName))
+        {
+            ShowToast("Bağlantı Kesildi", $"{sock.ProcessName} süreci ve TCP soketi kapatıldı.", "success");
+            await RunSecurityShieldScanAsync(false);
+        }
+        else
+        {
+            ShowToast("Korumalı Süreç", "Sistem süreci veya Yönetici yetkisi gerektiren süreç kapatılamadı.", "warn");
+        }
+    }
+
+    // =========================================================================
+    // REPORTS, RESTORE POINT & VENDOR LINKS
+    // =========================================================================
 
     private void VendorLink_Click(object sender, RoutedEventArgs e)
     {
@@ -1053,6 +1553,7 @@ public partial class MainWindow : Window
         {
             Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
             _audit.Log("Üretici Desteği", "Resmi üretici sürücü sayfası açıldı", "Bilgi", url);
+            ShowToast("Resmi Üretici Sayfası", "Tarayıcıda güvenli HTTPS bağlantısı açıldı.", "info");
         }
     }
 
@@ -1061,14 +1562,14 @@ public partial class MainWindow : Window
         if (_isBusy) return;
         if (!SafeCommandRunner.IsAdministrator())
         {
-            PromptElevation("Windows Sistem Geri Yükleme Noktası oluşturmak için Yönetici izni gerekir.");
+            await PromptElevationAsync("Windows Sistem Geri Yükleme Noktası oluşturmak için Yönetici izni gerekir.");
             return;
         }
 
         SetBusy(true, "Windows Sistem Geri Yükleme Noktası oluşturuluyor...");
         var (ok, msg) = await _vaultService.CreateSystemRestorePointAsync();
         SetBusy(false, ok ? "Sistem Geri Yükleme Noktası oluşturuldu." : "Geri yükleme noktası oluşturulamadı.");
-        System.Windows.MessageBox.Show(msg, "DriverGuard Pro", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        ShowToast("Sistem Geri Yükleme Noktası", msg, ok ? "success" : "warn");
     }
 
     private async void RefreshSystemButton_Click(object sender, RoutedEventArgs e)
@@ -1079,6 +1580,7 @@ public partial class MainWindow : Window
         RenderSystemOverview(_currentOverview);
         UpdateDashboardKpisAndHealth();
         SetBusy(false, "Donanım bilgileri güncellendi.");
+        ShowToast("Donanım Envanteri Güncellendi", $"{_currentOverview.HardwareHealthItems.Count} donanım bileşeni yeniden ölçüldü.", "success");
     }
 
     private string BuildTextReport()
@@ -1086,7 +1588,7 @@ public partial class MainWindow : Window
         var o = _currentOverview;
         var sb = new StringBuilder();
         sb.AppendLine("============================================================");
-        sb.AppendLine($"  DriverGuard Pro — Sistem & Sürücü Raporu ({DateTime.Now:dd.MM.yyyy HH:mm})");
+        sb.AppendLine($"  AegisCore Pro v7.0 — Sistem & Sürücü Raporu ({DateTime.Now:dd.MM.yyyy HH:mm})");
         sb.AppendLine("============================================================");
         sb.AppendLine($"Bilgisayar   : {o.Manufacturer} {o.Model} ({o.ComputerName})");
         sb.AppendLine($"Seri No      : {o.SerialNumber}");
@@ -1111,7 +1613,7 @@ public partial class MainWindow : Window
     private void CopySystemReport_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.Clipboard.SetText(BuildTextReport());
-        System.Windows.MessageBox.Show("Sistem raporu panoya kopyalandı.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowToast("Rapor Kopyalandı", "Detaylı sistem ve donanım sağlık raporu panoya kopyalandı.", "success");
     }
 
     private void ExportFullReport_Click(object sender, RoutedEventArgs e)
@@ -1120,13 +1622,13 @@ public partial class MainWindow : Window
         {
             Title = "Sistem Raporunu Kaydet",
             Filter = "Metin Dosyası (*.txt)|*.txt",
-            FileName = $"DriverGuard_Rapor_{DateTime.Now:yyyyMMdd_HHmm}.txt"
+            FileName = $"AegisCore_Rapor_{DateTime.Now:yyyyMMdd_HHmm}.txt"
         };
         if (dlg.ShowDialog() == true)
         {
             File.WriteAllText(dlg.FileName, BuildTextReport(), Encoding.UTF8);
             _audit.Log("Rapor", "Sistem raporu dışa aktarıldı", "Başarılı", dlg.FileName);
-            System.Windows.MessageBox.Show("Rapor başarıyla kaydedildi.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Rapor Kaydedildi", Path.GetFileName(dlg.FileName), "success");
         }
     }
 
@@ -1136,19 +1638,19 @@ public partial class MainWindow : Window
         {
             Title = "Yüklü Sürücüleri CSV Olarak Kaydet",
             Filter = "CSV Dosyası (*.csv)|*.csv",
-            FileName = $"DriverGuard_Suruculer_{DateTime.Now:yyyyMMdd_HHmm}.csv"
+            FileName = $"AegisCore_Suruculer_{DateTime.Now:yyyyMMdd_HHmm}.csv"
         };
         if (dlg.ShowDialog() == true)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("AygitAdi;Sinif;Saglayici;Surum;Tarih;INF;Imza;Durum");
+            sb.AppendLine("AygitAdi;VenDev;Sinif;Saglayici;Surum;Tarih;INF;Imza;Durum");
             foreach (var d in _allInstalledDrivers)
             {
-                sb.AppendLine($"\"{d.DeviceName}\";\"{d.DeviceClass}\";\"{d.Provider}\";\"{d.Version}\";\"{d.DriverDate}\";\"{d.InfName}\";\"{d.SignedText}\";\"{d.StatusText}\"");
+                sb.AppendLine($"\"{d.DeviceName}\";\"{d.VenDevCode}\";\"{d.DeviceClass}\";\"{d.Provider}\";\"{d.Version}\";\"{d.DriverDate}\";\"{d.InfName}\";\"{d.SignedText}\";\"{d.StatusText}\"");
             }
             File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
             _audit.Log("Rapor", "Yüklü sürücü listesi CSV olarak kaydedildi", "Başarılı", dlg.FileName);
-            System.Windows.MessageBox.Show("Sürücü listesi CSV olarak kaydedildi.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("CSV Dışa Aktarıldı", $"{_allInstalledDrivers.Count} sürücü kaydı kaydedildi.", "success");
         }
     }
 
@@ -1158,17 +1660,19 @@ public partial class MainWindow : Window
         {
             Title = "Güvenlik Denetim Günlüğünü Kaydet",
             Filter = "Metin Dosyası (*.txt)|*.txt",
-            FileName = $"DriverGuard_Denetim_{DateTime.Now:yyyyMMdd_HHmm}.txt"
+            FileName = $"AegisCore_Denetim_{DateTime.Now:yyyyMMdd_HHmm}.txt"
         };
         if (dlg.ShowDialog() == true)
         {
             var lines = _audit.Entries.Select(x => $"[{x.Timestamp:yyyy-MM-dd HH:mm:ss}] [{x.Category}] [{x.Status}] {x.Action} — {x.Details}");
             File.WriteAllLines(dlg.FileName, lines, Encoding.UTF8);
-            System.Windows.MessageBox.Show("Denetim günlüğü kaydedildi.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Denetim Günlüğü Kaydedildi", Path.GetFileName(dlg.FileName), "success");
         }
     }
 
-    // --- UPDATES BULK ACTIONS & FILTERS ---
+    // =========================================================================
+    // UPDATES BULK ACTIONS, IGNORE LIST & SILENT BATCH INSTALL
+    // =========================================================================
 
     private void UpdatesSelectAll_Click(object sender, RoutedEventArgs e)
     {
@@ -1211,15 +1715,103 @@ public partial class MainWindow : Window
     private async void ScanUpdatesButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        SetBusy(true, "Resmi Windows Update sürücü ve sistem güncellemeleri taranıyor...");
-        _allUpdates = await _driverService.ScanUpdatesAsync(_settings.IncludeAppUpdates);
+        SetBusy(true, "Resmi Windows Update WHQL sürücü ve sistem güncellemeleri VEN/DEV bazlı taranıyor...");
+        if (_allInstalledDrivers.Count == 0)
+            _allInstalledDrivers = await _driverService.GetInstalledDriversAsync();
+        var raw = await _driverService.ScanUpdatesAsync(_settings.IncludeAppUpdates, _allInstalledDrivers, _vaultService);
+        _allUpdates = _settings.WhqlOnlyMode
+            ? raw.Where(u => u.Category != "Sürücü" || u.IsWhqlVerified).ToList()
+            : raw;
         foreach (var u in _allUpdates) u.PropertyChanged += (_, _) => UpdateSelectionCounters();
+        SetBusy(false, "Güncelleme taraması tamamlandı.");
         ApplyUpdateFilter();
         UpdatesSummaryText.Text = _allUpdates.Count == 0
             ? "Bekleyen güncelleme bulunamadı."
-            : $"{_allUpdates.Count} güncelleme bulundu.";
+            : $"{_allUpdates.Count} doğrulanmış güncelleme bulundu.";
         UpdateDashboardKpisAndHealth();
-        SetBusy(false, "Güncelleme taraması tamamlandı.");
+        ShowToast("Güncelleme Taraması", _allUpdates.Count == 0 ? "Tüm sürücüleriniz güncel." : $"{_allUpdates.Count} güncelleme hazır.", "success");
+    }
+
+    private void IgnoreSelectedUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = new List<UpdateCandidate>();
+        if (UpdatesGrid.SelectedItem is UpdateCandidate focused)
+            targets.Add(focused);
+        else
+            targets.AddRange(_allUpdates.Where(u => u.IsSelected));
+
+        if (targets.Count == 0)
+        {
+            ShowToast("Öğe Seçilmedi", "Yoksayma Listesine almak istediğiniz güncellemeyi seçin.", "warn");
+            return;
+        }
+
+        int added = 0;
+        foreach (var item in targets)
+        {
+            var key = !string.IsNullOrWhiteSpace(item.MatchedHardwareId) && item.MatchedHardwareId != "-"
+                ? item.MatchedHardwareId
+                : (!string.IsNullOrWhiteSpace(item.UpdateId) ? item.UpdateId : item.Title);
+
+            if (_vaultService.AddToIgnoreList(new IgnoredDriverItem
+            {
+                Key = key,
+                Title = item.Title,
+                HardwareId = item.MatchedHardwareId,
+                PinnedVersion = item.CurrentVersion,
+                Reason = "Kullanıcı güncelleme listesinden gizledi (mevcut sürümde sabitlendi)"
+            }))
+            {
+                added++;
+            }
+            _allUpdates.Remove(item);
+        }
+
+        IgnoreListGrid.ItemsSource = _vaultService.LoadIgnoreList();
+        ApplyUpdateFilter();
+        UpdateDashboardKpisAndHealth();
+        ShowToast("Yoksayma Listesine Eklendi", $"{added} öğe mevcut sürümde sabitlendi ve taramalardan gizlendi.", "success");
+    }
+
+    private void IgnoreSelectedInstalledDriver_Click(object sender, RoutedEventArgs e)
+    {
+        if (InstalledDriversGrid.SelectedItem is not InstalledDriverInfo drv)
+        {
+            ShowToast("Aygıt Seçilmedi", "Mevcut sürümde sabitlemek istediğiniz aygıt satırını seçin.", "warn");
+            return;
+        }
+
+        var key = drv.VenDevCode != "-" ? drv.VenDevCode : drv.DeviceName;
+        var ok = _vaultService.AddToIgnoreList(new IgnoredDriverItem
+        {
+            Key = key,
+            Title = drv.DeviceName,
+            HardwareId = drv.VenDevCode,
+            PinnedVersion = $"{drv.Version} ({drv.DriverDate})",
+            Reason = "Yüklü sürücü envanterinden sabitlendi"
+        });
+
+        IgnoreListGrid.ItemsSource = _vaultService.LoadIgnoreList();
+        _allUpdates.RemoveAll(u => _vaultService.IsIgnored(u.UpdateId, u.MatchedHardwareId, u.Title));
+        ApplyUpdateFilter();
+        UpdateDashboardKpisAndHealth();
+
+        ShowToast(ok ? "Sürüm Sabitlendi" : "Zaten Listede",
+            ok ? $"{drv.DeviceName} ({drv.Version}) Yoksayma Listesine alındı." : $"{drv.DeviceName} zaten Yoksayma Listesinde.",
+            ok ? "success" : "info");
+    }
+
+    private void RemoveSelectedIgnored_Click(object sender, RoutedEventArgs e)
+    {
+        if (IgnoreListGrid.SelectedItem is not IgnoredDriverItem ig)
+        {
+            ShowToast("Satır Seçilmedi", "Yoksaymadan çıkarmak istediğiniz aygıtı listeden seçin.", "warn");
+            return;
+        }
+
+        _vaultService.RemoveFromIgnoreList(ig.Key);
+        IgnoreListGrid.ItemsSource = _vaultService.LoadIgnoreList();
+        ShowToast("Yoksayma Kaldırıldı", $"'{ig.Title}' sonraki taramada tekrar kontrol edilecek.", "success");
     }
 
     private async void InstallSelectedUpdates_Click(object sender, RoutedEventArgs e)
@@ -1228,36 +1820,54 @@ public partial class MainWindow : Window
         var selected = _allUpdates.Where(u => u.IsSelected).ToList();
         if (selected.Count == 0)
         {
-            System.Windows.MessageBox.Show("Lütfen kurmak istediğiniz en az bir güncelleme seçin.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Güncelleme Seçilmedi", "Lütfen kurmak istediğiniz en az bir güncellemeyi işaretleyin.", "warn");
             return;
         }
 
         if (selected.Any(u => u.Category is "Sürücü" or "Windows") && !SafeCommandRunner.IsAdministrator())
         {
-            PromptElevation("Resmi Windows Update sürücü/sistem güncellemelerini kurmak için Yönetici izni gerekir.");
+            await PromptElevationAsync("Resmi WHQL Windows Update sürücü ve sistem güncellemelerini kurmak için Yönetici izni gerekir.");
             return;
         }
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"Seçili {selected.Count} güncelleme resmi kaynaklardan kurulacak:\n\n" +
-            string.Join("\n", selected.Take(8).Select(s => $"• [{s.Category}] {s.Title}")) +
-            (selected.Count > 8 ? $"\n... ve {selected.Count - 8} adet daha" : "") +
-            "\n\nDevam etmek istiyor musunuz?",
-            "Güncelleme Kurulum Onayı",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+        var previewList = string.Join("\n", selected.Take(10).Select(s => $"• [{s.Category}] {s.Title} ({s.NewVersion})")) +
+                          (selected.Count > 10 ? $"\n... ve {selected.Count - 10} paket daha" : "");
 
-        if (confirm != MessageBoxResult.Yes) return;
+        var confirmed = await ShowGlassConfirmAsync(
+            $"Sessiz Toplu Kurulum Onayı ({selected.Count} Paket)",
+            "Seçilen güncellemeler resmi kaynaklardan (HTTPS + WHQL) sırayla ve ek onay penceresi çıkarmadan arka planda kurulacaktır.",
+            confirmText: "Güvenle Kurulumu Başlat",
+            monoDetails: previewList,
+            iconGlyph: "\uE896");
 
-        // Automatic Pre-Install Safety: Create Windows System Restore Point if checked
+        if (!confirmed) return;
+
         if (ChkAutoRestoreBeforeInstall.IsChecked == true && SafeCommandRunner.IsAdministrator())
         {
             InstallTrackerPanel.Visibility = Visibility.Visible;
-            InstallActiveItemText.Text = "Güvenlik Adımı: Kurulum öncesi Windows Geri Yükleme Noktası oluşturuluyor...";
+            InstallActiveItemText.Text = "Güvenlik Adımı 1/2: Kurulum öncesi Windows Geri Yükleme Noktası oluşturuluyor...";
             InstallNextQueueText.Text = "Sorun olursa tek tıkla geri dönebilmeniz için sistem korunuyor.";
             InstallProgressBar.Value = 1;
             InstallPercentText.Text = "%1";
             await _vaultService.CreateSystemRestorePointAsync();
+        }
+
+        _settings.AutoBackupBeforeInstall = ChkAutoBackupBeforeInstall.IsChecked == true;
+        if (ChkAutoBackupBeforeInstall.IsChecked == true && selected.Any(u => u.Category == "Sürücü"))
+        {
+            InstallTrackerPanel.Visibility = Visibility.Visible;
+            InstallActiveItemText.Text = "Güvenlik Adımı 2/2: Mevcut çalışan sürücüler Yedekleme Kasasına yedekleniyor...";
+            InstallNextQueueText.Text = "Uyumsuzluk durumunda Yedekleme Kasasından tek tıkla eski sürücüye (Rollback) dönebilirsiniz.";
+            InstallProgressBar.Value = 2;
+            InstallPercentText.Text = "%2";
+            if (_allStorePackages.Count == 0)
+            {
+                if (_allInstalledDrivers.Count == 0)
+                    _allInstalledDrivers = await _driverService.GetInstalledDriversAsync();
+                _allStorePackages = await _driverService.AnalyzeDriverStoreAsync(_allInstalledDrivers);
+            }
+            var backedCount = await _vaultService.BackupActiveDriversBeforeUpdateAsync(selected, _allStorePackages);
+            if (backedCount > 0) LoadBackupsIntoUi();
         }
 
         _installCts?.Cancel();
@@ -1266,8 +1876,8 @@ public partial class MainWindow : Window
         PauseInstallButton.Content = "Duraklat";
 
         InstallTrackerPanel.Visibility = Visibility.Visible;
-        InstallProgressBar.Value = 2;
-        InstallPercentText.Text = "%2";
+        InstallProgressBar.Value = 3;
+        InstallPercentText.Text = "%3";
         InstallEtaText.Text = "Hazırlanıyor...";
         InstallActiveItemText.Text = $"Başlatılıyor (1/{selected.Count}): {selected[0].Title}";
         InstallNextQueueText.Text = selected.Count > 1 ? $"Sırada: {selected[1].Title}" : "Sırada başka paket yok";
@@ -1279,15 +1889,25 @@ public partial class MainWindow : Window
             InstallEtaText.Text = p.EtaText;
             InstallActiveItemText.Text = $"{p.Stage} ({p.CurrentIndex}/{p.TotalCount}): {p.CurrentItemTitle}";
             InstallNextQueueText.Text = p.NextItemsText;
-            HeaderStatusText.Text = $"[{p.OverallPercent}%] {p.Stage} ({p.CurrentIndex}/{p.TotalCount}): {p.CurrentItemTitle} — {p.EtaText}";
+            HeaderStatusText.Text = $"[{p.OverallPercent}%] {p.Stage} ({p.CurrentIndex}/{p.TotalCount}): {p.CurrentItemTitle}";
         });
 
-        SetBusy(true, $"{selected.Count} güncelleme sırayla indiriliyor ve kuruluyor...");
-        var result = await _driverService.InstallUpdatesAsync(selected, progress, _pauseController, _installCts.Token);
+        var liveCmdProgress = new Progress<string>(line =>
+        {
+            InstallLiveCmdBorder.Visibility = Visibility.Visible;
+            InstallLiveCmdText.Text = line;
+            AppendToolsConsole(line);
+        });
+
+        InstallLiveCmdBorder.Visibility = selected.Any(s => s.SupportsCmdUpgrade) ? Visibility.Visible : Visibility.Collapsed;
+        InstallLiveCmdText.Text = "Gizli arka plan CMD oturumu başlatıldı...";
+
+        SetBusy(true, $"{selected.Count} güncelleme sırayla indiriliyor ve sessizce kuruluyor...");
+        var result = await _driverService.InstallUpdatesAsync(selected, progress, _pauseController, _installCts.Token, liveCmdProgress);
+        InstallLiveCmdBorder.Visibility = Visibility.Collapsed;
         InstallTrackerPanel.Visibility = Visibility.Collapsed;
         SetBusy(false, $"Kurulum tamamlandı — Başarılı: {result.Succeeded}, Hatalı: {result.Failed}.");
 
-        // Record persistent Update History
         var histEntries = selected.Select(s => new UpdateHistoryEntry
         {
             InstalledAt = DateTime.Now,
@@ -1301,7 +1921,6 @@ public partial class MainWindow : Window
         _vaultService.AppendUpdateHistory(histEntries);
         UpdateHistoryGrid.ItemsSource = _vaultService.LoadUpdateHistory();
 
-        // Send Windows Desktop Notification with exact next-step guidance
         _trayIcon?.ShowBalloonTip(
             7000,
             result.Failed > 0
@@ -1312,14 +1931,46 @@ public partial class MainWindow : Window
 
         if (result.Failed > 0)
         {
-            var openPrompt = System.Windows.MessageBox.Show(
-                result.SummaryMessage +
-                $"\n\nGüncellenemeyen {result.Failed} öğenin en güncel sürümünü doğrudan resmi web sitelerinden indirmeniz için sayfaları şimdi tarayıcıda açmak ister misiniz?",
-                "AegisCore Pro — Kurulum Sonucu & Resmi İndirme Yönlendirmesi",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
+            var failedCmdCandidates = selected
+                .Where(s => s.InstallStatus.Contains("Hata", StringComparison.OrdinalIgnoreCase) && s.SupportsCmdUpgrade)
+                .ToList();
 
-            if (openPrompt == MessageBoxResult.Yes)
+            if (failedCmdCandidates.Count > 0)
+            {
+                var runInCmd = await ShowGlassConfirmAsync(
+                    "Sessiz Modda Takılan Paketler — Görünür CMD Yedeği",
+                    $"{failedCmdCandidates.Count} paket arka plan sessiz modda onay/yetki beklediği için tamamlanamadı.\n\nBu paketleri şimdi gerçek CMD penceresinde (Yönetici yetkisiyle) otomatik çalıştırıp tamamlamak ister misiniz?",
+                    confirmText: "CMD Penceresinde Aç ve Güncelle",
+                    cancelText: "Sonra",
+                    monoDetails: result.SummaryMessage,
+                    isDanger: false,
+                    iconGlyph: "\uE756");
+
+                if (runInCmd)
+                {
+                    var cmds = failedCmdCandidates
+                        .Select(DriverService.BuildCmdCommandForCandidate)
+                        .Where(c => !string.IsNullOrWhiteSpace(c))
+                        .Cast<string>()
+                        .ToList();
+                    if (SafeCommandRunner.LaunchVisibleCmdWindow("Etkilesimli Paket Guncelleme", cmds, asAdmin: true))
+                    {
+                        _audit.Log("Görünür CMD", $"{cmds.Count} paket etkileşimli Yönetici CMD penceresinde başlatıldı", "Bilgi");
+                        ShowToast("CMD Penceresi Açıldı", "Komutlar yeni açılan CMD penceresinde otomatik başlatıldı.", "info");
+                    }
+                    return;
+                }
+            }
+
+            var openSites = await ShowGlassConfirmAsync(
+                "Kurulum Sonucu & Resmi İndirme Yönlendirmesi",
+                $"Güncellenemeyen {result.Failed} öğenin en güncel sürümünü doğrudan resmi üretici web sitelerinden indirmeniz için tarayıcıda açmak ister misiniz?",
+                confirmText: "Resmi Siteleri Aç",
+                cancelText: "Kapat",
+                monoDetails: result.SummaryMessage,
+                isDanger: true);
+
+            if (openSites)
             {
                 var urls = result.Failures
                     .Select(f => f.OfficialDownloadUrl)
@@ -1329,20 +1980,58 @@ public partial class MainWindow : Window
                     .ToList();
 
                 foreach (var url in urls)
-                {
                     Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-                }
+
                 _audit.Log("Resmi İndirme", $"{urls.Count} resmi üretici/uygulama indirme sayfası tarayıcıda açıldı", "Bilgi");
             }
         }
         else
         {
-            System.Windows.MessageBox.Show(
-                result.SummaryMessage,
-                "AegisCore Pro — Kurulum Sonucu",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            ShowToast("Kurulum Tamamlandı", $"{result.Succeeded} güncelleme başarıyla kuruldu.", "success");
             await RunFullScanAsync(false);
+        }
+    }
+
+    private async void OpenSelectedVisibleCmd_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = new List<UpdateCandidate>();
+        var failedCmds = _allUpdates.Where(u => u.InstallStatus.Contains("Hata", StringComparison.OrdinalIgnoreCase) && u.SupportsCmdUpgrade).ToList();
+        if (failedCmds.Count > 0)
+            targets.AddRange(failedCmds);
+        else if (UpdatesGrid.SelectedItem is UpdateCandidate focused && focused.SupportsCmdUpgrade)
+            targets.Add(focused);
+        else
+            targets.AddRange(_allUpdates.Where(u => u.IsSelected && u.SupportsCmdUpgrade));
+
+        if (targets.Count == 0)
+        {
+            ShowToast("CMD Paketi Seçilmedi", "Lütfen Python, pip, npm veya Winget tabanlı bir uygulama güncellemesi seçin.", "warn");
+            return;
+        }
+
+        var cmds = targets
+            .Select(DriverService.BuildCmdCommandForCandidate)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Cast<string>()
+            .ToList();
+
+        var confirmed = await ShowGlassConfirmAsync(
+            "Görünür CMD Penceresinde Güncelle",
+            $"Seçili {cmds.Count} paket görünür Windows CMD penceresinde (Yönetici modunda) otomatik çalıştırılacak:",
+            confirmText: "CMD Penceresini Başlat",
+            monoDetails: string.Join("\n", cmds.Select(c => $"> {c}")),
+            iconGlyph: "\uE756");
+
+        if (!confirmed) return;
+
+        if (SafeCommandRunner.LaunchVisibleCmdWindow("Paket Guncelleyici", cmds, asAdmin: true))
+        {
+            _audit.Log("Görünür CMD", $"{cmds.Count} güncelleme komutu CMD penceresinde başlatıldı", "Başarılı");
+            ShowToast("CMD Başlatıldı", $"{cmds.Count} komut görünür CMD penceresinde yürütülüyor.", "success");
+        }
+        else
+        {
+            ShowToast("CMD Açılamadı", "Yönetici izni reddedildi veya CMD başlatılamadı.", "warn");
         }
     }
 
@@ -1355,15 +2044,13 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Prefer failed items first; if none failed, use checked items
             var failedItems = _allUpdates.Where(u => u.InstallStatus.Contains("Hata", StringComparison.OrdinalIgnoreCase)).ToList();
             targets = failedItems.Count > 0 ? failedItems : _allUpdates.Where(u => u.IsSelected).ToList();
         }
 
         if (targets.Count == 0)
         {
-            System.Windows.MessageBox.Show("Lütfen resmi indirme sayfasını açmak istediğiniz bir güncelleme satırını seçin.",
-                "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Güncelleme Seçilmedi", "Resmi indirme sayfasını açmak istediğiniz satırı seçin.", "warn");
             return;
         }
 
@@ -1381,6 +2068,7 @@ public partial class MainWindow : Window
 
         HeaderStatusText.Text = $"{openedUrls.Count} resmi indirme sayfası tarayıcıda açıldı.";
         _audit.Log("Resmi İndirme", $"{openedUrls.Count} resmi kaynak tarayıcıda açıldı", "Başarılı", string.Join(" | ", openedUrls));
+        ShowToast("Resmi Kaynak Açıldı", $"{openedUrls.Count} doğrulanmış HTTPS indirme sayfası açıldı.", "info");
     }
 
     private void PauseResumeInstall_Click(object sender, RoutedEventArgs e)
@@ -1391,14 +2079,14 @@ public partial class MainWindow : Window
             _pauseController.Resume();
             PauseInstallButton.Content = "Duraklat";
             InstallEtaText.Text = "Devam ediliyor...";
-            HeaderStatusText.Text = "Güncelleme kuyruğu devam ettiriliyor...";
+            ShowToast("Kurulum Devam Ediyor", "Güncelleme kuyruğu sürdürüldü.", "info");
         }
         else
         {
             _pauseController.Pause();
             PauseInstallButton.Content = "Devam Et";
             InstallEtaText.Text = "Mevcut adım bitince duraklatılacak...";
-            HeaderStatusText.Text = "Güncelleme kuyruğu duraklatılıyor...";
+            ShowToast("Kurulum Duraklatıldı", "Mevcut paket tamamlandığında kuyruk bekletilecek.", "warn");
         }
     }
 
@@ -1407,9 +2095,12 @@ public partial class MainWindow : Window
         _pauseController?.Resume();
         _installCts?.Cancel();
         InstallEtaText.Text = "İptal ediliyor...";
+        ShowToast("İptal Ediliyor", "Güncelleme kuyruğu güvenli şekilde durduruluyor.", "warn");
     }
 
-    // --- LIVE PROCESS & RESOURCE MONITOR + 1-CLICK BLOATWARE CLOSER ---
+    // =========================================================================
+    // PAGE 5: LIVE PROCESS MONITOR & TURBO MODAL BLOATWARE CLOSER
+    // =========================================================================
 
     private async Task RefreshProcessListAsync()
     {
@@ -1420,7 +2111,7 @@ public partial class MainWindow : Window
         var bloatCount = list.Count(x => x.IsBloatware);
         var bloatRamMb = list.Where(x => x.IsBloatware).Sum(x => x.RamMb);
         ProcessMonitorSummary.Text = bloatCount > 0
-            ? $"Toplam {list.Count} aktif süreç listelendi — {bloatCount} gereksiz arka plan uygulaması tespit edildi (~{bloatRamMb:F0} MB RAM tüketiyor)."
+            ? $"Toplam {list.Count} aktif süreç — {bloatCount} gereksiz arka plan uygulaması tespit edildi (~{bloatRamMb:F0} MB RAM tüketiyor)."
             : $"Toplam {list.Count} aktif süreç anlık izleniyor — gereksiz Windows arka plan uygulaması tespit edilmedi.";
 
         HighlightProcessSortPills();
@@ -1429,7 +2120,7 @@ public partial class MainWindow : Window
     private void HighlightProcessSortPills()
     {
         var activeBg = ResBrush("BgAccentSubtle");
-        var activeBorder = ResBrush("AccentBlue");
+        var activeBorder = ResBrush("AccentCyan");
         var normalBg = ResBrush("BgSurface");
         var normalBorder = ResBrush("BorderSubtle");
 
@@ -1460,31 +2151,52 @@ public partial class MainWindow : Window
     {
         if (ProcessesGrid.SelectedItem is not ProcessUsageItem item)
         {
-            System.Windows.MessageBox.Show("Lütfen kapatmak istediğiniz uygulamayı listeden seçin.", "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Süreç Seçilmedi", "Kapatmak istediğiniz uygulamayı tablodan seçin.", "warn");
             return;
         }
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"'{item.ProcessName}' (PID: {item.ProcessId}, RAM: {item.RamText}) uygulamasını kapatmak istediğinize emin misiniz?",
-            "Uygulamayı Kapat", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.Yes) return;
+        var confirmed = await ShowGlassConfirmAsync(
+            "Uygulamayı Güvenle Kapat",
+            $"'{item.ProcessName}' uygulamasını kapatmak istediğinize emin misiniz?",
+            confirmText: "Uygulamayı Kapat",
+            monoDetails: $"Süreç: {item.DisplayName}\nPID: {item.ProcessId}  |  RAM: {item.RamText}  |  CPU: {item.CpuText}",
+            isDanger: true);
+
+        if (!confirmed) return;
 
         var (ok, msg) = _processMonitor.CloseProcessSafely(item);
         HeaderStatusText.Text = msg;
-        if (!ok) System.Windows.MessageBox.Show(msg, "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Warning);
+        ShowToast(ok ? "Uygulama Kapatıldı" : "Korumalı Süreç", msg, ok ? "success" : "warn");
         await RefreshProcessListAsync();
     }
 
     private async void CloseUnnecessaryApps_Click(object sender, RoutedEventArgs e)
     {
+        var allProcs = await _processMonitor.SampleProcessesAsync("Bloat", "");
+        var bloats = allProcs.Where(p => p.IsBloatware && !p.IsProtected).ToList();
+        var estMb = bloats.Sum(b => b.RamMb);
+
+        var preview = bloats.Count > 0
+            ? string.Join("\n", bloats.Take(12).Select(b => $"• {b.ProcessName} (PID {b.ProcessId}) — {b.RamText}")) +
+              $"\n\nTahmini Kazanılacak RAM: ~{estMb:F0} MB + Çalışma Kümesi Optimizasyonu"
+            : "• Şu an açık gereksiz arka plan uygulaması yok; yalnızca güvenli RAM çalışma kümesi rahatlatılacak.";
+
+        var confirmed = await ShowGlassConfirmAsync(
+            "Tek Tuşla Turbo Hızlandırma",
+            "Aşağıdaki gereksiz arka plan uygulamaları kapatılacak ve sistem belleği güvenli şekilde rahatlatılacak (kritik Windows süreçlerine dokunulmaz):",
+            confirmText: "Turbo Hızlandırmayı Uygula",
+            monoDetails: preview,
+            iconGlyph: "\uE945");
+
+        if (!confirmed) return;
+
         CloseBloatButton.IsEnabled = false;
         HeaderStatusText.Text = "Gereksiz Windows arka plan uygulamaları kapatılıyor ve RAM rahatlatılıyor...";
         try
         {
             var res = await _processMonitor.CloseUnnecessaryWindowsAppsAsync();
             HeaderStatusText.Text = res.Message;
-            _trayIcon?.ShowBalloonTip(5000, "AegisCore Pro — Turbo Hızlandırma", res.Message, Forms.ToolTipIcon.Info);
-            System.Windows.MessageBox.Show(res.Message, "Tek Tuşla Turbo Hızlandırma", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Turbo Hızlandırma Tamamlandı", res.Message, "success");
             await RefreshProcessListAsync();
         }
         finally
@@ -1493,71 +2205,193 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- MAINTENANCE, STARTUP & NETWORK TOOLS HANDLERS ---
+    // =========================================================================
+    // PAGE 8: MAINTENANCE BENTO TOOLS, GAMING RUNTIMES & LIVE CONSOLE
+    // =========================================================================
+
+    private async void UpgradeAllPythonPip_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Python ve pip paketleri arka plan gizli CMD oturumunda güncelleniyor...");
+        PythonCmdSummaryText.Text = "Gizli CMD çalışıyor — alttaki canlı terminalden izleyebilirsiniz...";
+        AppendToolsConsole("=== Arka Plan Gizli CMD: Python & pip Güncellemesi Başlatıldı ===");
+
+        var liveProg = new Progress<string>(line =>
+        {
+            HeaderStatusText.Text = line;
+            AppendToolsConsole(line);
+        });
+
+        var (ok, summary) = await _driverService.UpgradeAllPythonPipBackgroundAsync(liveProg);
+        PythonCmdSummaryText.Text = summary;
+        SetBusy(false, summary);
+        ShowToast(ok ? "Python & pip Güncellendi" : "Python Bulunamadı", summary, ok ? "success" : "warn");
+    }
+
+    private async void LaunchPythonVisibleCmd_Click(object sender, RoutedEventArgs e)
+    {
+        var pyExe = await DriverService.DetectRealPythonExecutableAsync() ?? "python";
+        var pyWinget = _allUpdates.FirstOrDefault(u =>
+            !string.IsNullOrWhiteSpace(u.WingetId) &&
+            u.WingetId.StartsWith("Python.Python", StringComparison.OrdinalIgnoreCase))?.WingetId;
+
+        var cmds = new List<string>();
+        if (!string.IsNullOrWhiteSpace(pyWinget))
+            cmds.Add($"winget upgrade --id \"{pyWinget}\" --exact --accept-package-agreements --accept-source-agreements");
+        else
+            cmds.Add("winget upgrade --query Python.Python --accept-package-agreements --accept-source-agreements");
+
+        cmds.Add($"{pyExe} -m pip install --upgrade pip setuptools wheel");
+        foreach (var pipUpd in _allUpdates.Where(u => !string.IsNullOrWhiteSpace(u.PipPackageName)).Take(15))
+        {
+            cmds.Add($"{pyExe} -m pip install --upgrade \"{pipUpd.PipPackageName}\"");
+        }
+
+        if (SafeCommandRunner.LaunchVisibleCmdWindow("Python ve pip Guncelleyici", cmds, asAdmin: false))
+        {
+            _audit.Log("Görünür CMD", "Python & pip etkileşimli CMD oturumu açıldı", "Bilgi");
+            ShowToast("Görünür CMD Açıldı", "Python ve pip güncelleme komutları CMD penceresinde başlatıldı.", "info");
+        }
+    }
 
     private async void ScanTempFiles_Click(object sender, RoutedEventArgs e)
     {
         TempCleanSummaryText.Text = "Kullanıcı geçici dosyaları (%TEMP%) taranıyor...";
+        AppendToolsConsole("Kullanıcı %TEMP% dizini salt-okunur taranıyor...");
         var res = await _toolsService.ScanTempFilesAsync();
-        TempCleanSummaryText.Text = $"Temizlenebilir güvenli geçici dosya: {res.UserTempMb:F1} MB ({res.UserTempFiles} dosya). Sistem dosyalarına dokunulmaz.";
+        var msg = $"Temizlenebilir güvenli geçici dosya: {res.UserTempMb:F1} MB ({res.UserTempFiles} dosya).";
+        TempCleanSummaryText.Text = msg;
+        AppendToolsConsole(msg);
+        ShowToast("Önbellek Taraması", msg, "info");
     }
 
     private async void CleanTempFiles_Click(object sender, RoutedEventArgs e)
     {
-        var confirm = System.Windows.MessageBox.Show(
-            "Kullanıcı geçici klasöründeki (%TEMP%) kullanımda olmayan eski dosyalar güvenle temizlenecek. Devam edilsin mi?",
-            "Önbellek Temizliği Onayı", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.Yes) return;
+        var confirmed = await ShowGlassConfirmAsync(
+            "Güvenli Önbellek Temizliği",
+            "Kullanıcı geçici klasöründeki (%TEMP%) kullanımda olmayan eski önbellek dosyaları temizlenecek. Sistem dosyalarına dokunulmaz.",
+            confirmText: "Güvenle Temizle",
+            iconGlyph: "\uE74D");
+        if (!confirmed) return;
 
         TempCleanSummaryText.Text = "Güvenli temizlik yapılıyor...";
+        AppendToolsConsole("Kullanımda olmayan eski %TEMP% dosyaları temizleniyor...");
         var (freedMb, deleted) = await _toolsService.CleanUserTempSafeAsync();
-        TempCleanSummaryText.Text = $"Temizlik tamamlandı: {freedMb:F1} MB alan açıldı ({deleted} geçici dosya silindi).";
+        var msg = $"Temizlik tamamlandı: {freedMb:F1} MB alan açıldı ({deleted} dosya silindi).";
+        TempCleanSummaryText.Text = msg;
+        AppendToolsConsole(msg);
+        ShowToast("Önbellek Temizlendi", msg, "success");
     }
 
     private async void TestPing_Click(object sender, RoutedEventArgs e)
     {
         ToolsResultText.Text = "DNS gecikme testi yapılıyor...";
-        ToolsResultText.Text = await _toolsService.TestNetworkPingAsync();
+        AppendToolsConsole("Cloudflare (1.1.1.1) ve Google DNS (8.8.8.8) ICMP ping ölçülüyor...");
+        var res = await _toolsService.TestNetworkPingAsync();
+        ToolsResultText.Text = res;
+        AppendToolsConsole(res);
+        ShowToast("Ağ Gecikme Testi", res, "info");
     }
 
     private async void FlushDns_Click(object sender, RoutedEventArgs e)
     {
-        var (_, msg) = await _toolsService.FlushDnsAsync();
+        AppendToolsConsole("ipconfig /flushdns çalıştırılıyor...");
+        var (ok, msg) = await _toolsService.FlushDnsAsync();
         ToolsResultText.Text = msg;
+        AppendToolsConsole(msg);
+        ShowToast("DNS Önbelleği", msg, ok ? "success" : "warn");
     }
 
     private async void SfcVerifyOnly_Click(object sender, RoutedEventArgs e)
     {
         if (!SafeCommandRunner.IsAdministrator())
         {
-            PromptElevation("Resmi Windows bütünlük doğrulaması (sfc /verifyonly) için Yönetici izni gerekir.");
+            await PromptElevationAsync("Resmi Windows bütünlük doğrulaması (sfc /verifyonly) için Yönetici izni gerekir.");
             return;
         }
         SetBusy(true, "Windows sistem dosyalarının bütünlüğü salt-okunur doğrulanıyor (sfc /verifyonly)...");
+        AppendToolsConsole("sfc /verifyonly başlatıldı (bu işlem 1-2 dakika sürebilir)...");
         var (ok, msg) = await _toolsService.RunSfcVerifyOnlyAsync();
         SetBusy(false, "Windows bütünlük doğrulaması tamamlandı.");
-        ToolsResultText.Text = ok ? "Doğrulama tamamlandı (detay pencerede)." : "Doğrulama tamamlanamadı.";
-        System.Windows.MessageBox.Show(msg, "Windows Sistem Bütünlüğü (SFC)", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppendToolsConsole(msg.Length > 260 ? msg[..260] + "..." : msg);
+        await ShowGlassNoticeAsync("Windows Sistem Bütünlüğü (SFC)", "Salt-okunur bütünlük doğrulaması tamamlandı.", monoDetails: msg, isWarning: !ok);
+    }
+
+    private void RefreshGameRuntimesUi()
+    {
+        _gameRuntimes = _toolsService.InspectGameRuntimes();
+        GameRuntimesGrid.ItemsSource = _gameRuntimes;
+        var installed = _gameRuntimes.Count(x => x.IsInstalled);
+        var missing = _gameRuntimes.Count - installed;
+        GameRuntimesSummaryText.Text = missing == 0
+            ? $"Tüm temel oyun ve program kütüphaneleri ({installed}/{_gameRuntimes.Count}) sisteminizde eksiksiz kurulu."
+            : $"{installed}/{_gameRuntimes.Count} kütüphane kurulu — {missing} eksik bileşen otomatik seçildi, tek tıkla tamamlayabilirsiniz.";
+    }
+
+    private void RefreshGameRuntimes_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshGameRuntimesUi();
+        AppendToolsConsole("DirectX, VC++ 2013-2022, .NET ve OpenAL çalışma zamanları denetlendi.");
+        ShowToast("Oyun Bileşenleri", "Kütüphane durumları güncellendi.", "info");
+    }
+
+    private async void InstallSelectedGameRuntimes_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        var targets = _gameRuntimes.Where(x => x.IsSelected).ToList();
+        if (targets.Count == 0)
+            targets = _gameRuntimes.Where(x => !x.IsInstalled && x.CanInstallViaWinget).ToList();
+
+        if (targets.Count == 0)
+        {
+            ShowToast("Eksik Bileşen Yok", "Kurulacak seçili veya eksik kütüphane bulunamadı.", "info");
+            return;
+        }
+
+        InstallGameRuntimesButton.IsEnabled = false;
+        SetBusy(true, $"{targets.Count} oyun/program bileşeni resmi Microsoft paketleriyle sessizce kuruluyor...");
+        try
+        {
+            var prog = new Progress<string>(msg =>
+            {
+                HeaderStatusText.Text = msg;
+                GameRuntimesSummaryText.Text = msg;
+                AppendToolsConsole(msg);
+            });
+            var (_, failed, summary) = await _toolsService.InstallGameRuntimesAsync(targets, prog);
+            RefreshGameRuntimesUi();
+            SetBusy(false, summary);
+            AppendToolsConsole(summary);
+            ShowToast("Oyun & Program Bileşenleri", summary, failed > 0 ? "warn" : "success");
+        }
+        finally
+        {
+            InstallGameRuntimesButton.IsEnabled = true;
+        }
     }
 
     private void RefreshStartupApps_Click(object sender, RoutedEventArgs e)
     {
         StartupAppsGrid.ItemsSource = _toolsService.GetStartupApps();
+        ShowToast("Başlangıç Yöneticisi", "Başlangıç uygulamaları yenilendi.", "info");
     }
 
     private void ToggleStartupApp_Click(object sender, RoutedEventArgs e)
     {
         if (StartupAppsGrid.SelectedItem is not StartupAppItem item)
         {
-            System.Windows.MessageBox.Show("Lütfen açmak veya kapatmak istediğiniz başlangıç uygulamasını seçin.", "AegisCore Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Uygulama Seçilmedi", "Açmak veya kapatmak istediğiniz başlangıç öğesini seçin.", "warn");
             return;
         }
         var (ok, msg) = _toolsService.ToggleStartupApp(item);
         StartupAppsGrid.ItemsSource = _toolsService.GetStartupApps();
-        System.Windows.MessageBox.Show(msg, "Başlangıç Yöneticisi", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        AppendToolsConsole(msg);
+        ShowToast("Başlangıç Yöneticisi", msg, ok ? "success" : "warn");
     }
 
-    // --- DRIVER STORE CLEANUP BULK ACTIONS & FILTERS ---
+    // =========================================================================
+    // PAGE 6: DRIVER STORE CLEANUP
+    // =========================================================================
 
     private void StoreFilter_Click(object sender, RoutedEventArgs e)
     {
@@ -1581,8 +2415,7 @@ public partial class MainWindow : Window
                 count++;
             }
         }
-        if (count == 0)
-            System.Windows.MessageBox.Show("Mevcut görünümde temizlenebilir eski/kullanılmayan paket bulunamadı.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowToast("Toplu Seçim", count > 0 ? $"{count} temizlenebilir OEM paketi seçildi." : "Temizlenebilir paket bulunamadı.", count > 0 ? "info" : "warn");
     }
 
     private void SelectOldDrivers_Click(object sender, RoutedEventArgs e)
@@ -1593,8 +2426,7 @@ public partial class MainWindow : Window
             pkg.IsSelected = pkg.Usage == DriverPackageUsage.SupersededOld;
             if (pkg.IsSelected) count++;
         }
-        if (count == 0)
-            System.Windows.MessageBox.Show("Yerine yenisi geçmiş eski sürücü paketi bulunamadı.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowToast("Eski Sürümler", count > 0 ? $"{count} eski sürüm OEM paketi seçildi." : "Eski sürüm sürücü paketi bulunamadı.", "info");
     }
 
     private void ClearStoreSelection_Click(object sender, RoutedEventArgs e)
@@ -1613,6 +2445,7 @@ public partial class MainWindow : Window
         ApplyStoreSearchAndFilter();
         UpdateDashboardKpisAndHealth();
         SetBusy(false, $"{_allStorePackages.Count} OEM sürücü paketi analiz edildi.");
+        ShowToast("Sürücü Deposu Tarandı", $"{_allStorePackages.Count} OEM paketi analiz edildi.", "success");
     }
 
     private async void RemoveSelectedDrivers_Click(object sender, RoutedEventArgs e)
@@ -1621,33 +2454,29 @@ public partial class MainWindow : Window
         var selected = _allStorePackages.Where(p => p.IsSelected && p.IsSafeCandidate).ToList();
         if (selected.Count == 0)
         {
-            System.Windows.MessageBox.Show("Lütfen kaldırılacak en az bir eski veya kullanılmayan sürücü paketi seçin.\n(Aktif sürücüler koruma altındadır ve seçilemez.)",
-                "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Paket Seçilmedi", "Kaldırılacak en az bir eski veya kullanılmayan OEM paketi seçin (aktif paketler korumalıdır).", "warn");
             return;
         }
 
         if (!SafeCommandRunner.IsAdministrator())
         {
-            PromptElevation("Eski sürücü paketlerini yedekleyip kaldırmak için Yönetici izni gerekir.");
+            await PromptElevationAsync("Eski sürücü paketlerini yedekleyip kaldırmak için Yönetici izni gerekir.");
             return;
         }
 
         var listPreview = string.Join("\n", selected.Take(10).Select(p =>
-            $"• {p.PublishedName} ({p.OriginalName}) — v{p.DriverVersion} [{p.UsageLabel}]"));
-        if (selected.Count > 10) listPreview += $"\n... ve {selected.Count - 10} paket daha";
+            $"• {p.PublishedName} ({p.OriginalName}) — v{p.DriverVersion} [{p.UsageLabel}]")) +
+            (selected.Count > 10 ? $"\n... ve {selected.Count - 10} paket daha" : "");
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"Aşağıdaki {selected.Count} eski/kullanılmayan sürücü paketi kaldırılacak:\n\n{listPreview}\n\n" +
-            "GÜVENLİK GARANTİSİ:\n" +
-            "• Her paket silinmeden ÖNCE Yedekleme Kasasına kaydedilecektir.\n" +
-            "• Yedek alınamazsa silme işlemi otomatik iptal edilir.\n" +
-            "• Sorun yaşarsanız Yedekleme Kasasından tek tıkla geri yükleyebilirsiniz.\n\n" +
-            "Onaylıyor musunuz?",
-            "Eski Sürücü Kaldırma Onayı",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+        var confirmed = await ShowGlassConfirmAsync(
+            $"Eski Sürücü Kaldırma Onayı ({selected.Count} Paket)",
+            "Her paket silinmeden ÖNCE Yedekleme Kasasına kopyalanacaktır. Yedek alınamazsa silme işlemi otomatik iptal edilir.",
+            confirmText: "Yedekle ve Kaldır",
+            monoDetails: listPreview,
+            isDanger: true,
+            iconGlyph: "\uE74D");
 
-        if (confirm != MessageBoxResult.Yes) return;
+        if (!confirmed) return;
 
         SetBusy(true, $"{selected.Count} sürücü paketi yedekleniyor ve kaldırılıyor...");
         int removed = 0;
@@ -1665,15 +2494,15 @@ public partial class MainWindow : Window
         UpdateDashboardKpisAndHealth();
         SetBusy(false, $"Temizlik tamamlandı: {removed}/{selected.Count} paket yedeklenerek kaldırıldı.");
 
-        var summary = $"{removed} sürücü paketi başarıyla yedeklendi ve kaldırıldı.";
         if (errors.Count > 0)
-            summary += "\n\nKaldırılamayanlar:\n" + string.Join("\n", errors.Take(5));
-
-        System.Windows.MessageBox.Show(summary, "DriverGuard Pro Temizlik Sonucu", MessageBoxButton.OK,
-            errors.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            await ShowGlassNoticeAsync("Temizlik Sonucu", $"{removed} paket yedeklenip kaldırıldı; bazı paketler Windows koruması nedeniyle atlandı.", string.Join("\n", errors.Take(6)), isWarning: true);
+        else
+            ShowToast("Temizlik Tamamlandı", $"{removed} eski sürücü paketi kasaya yedeklendi ve temizlendi.", "success");
     }
 
-    // --- BACKUP VAULT BULK ACTIONS ---
+    // =========================================================================
+    // PAGE 7: BACKUP VAULT & OFFLINE PACKS
+    // =========================================================================
 
     private void VaultSelectAll_Click(object sender, RoutedEventArgs e)
     {
@@ -1688,19 +2517,28 @@ public partial class MainWindow : Window
     private async void BackupAllOem_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
+        if (_allStorePackages.Count == 0)
+        {
+            SetBusy(true, "Aktif OEM sürücüleri taranıyor...");
+            if (_allInstalledDrivers.Count == 0)
+                _allInstalledDrivers = await _driverService.GetInstalledDriversAsync();
+            _allStorePackages = await _driverService.AnalyzeDriverStoreAsync(_allInstalledDrivers);
+            SetBusy(false, "OEM sürücü analizi hazır.");
+        }
+
         var activeOems = _allStorePackages.Where(p => p.Usage == DriverPackageUsage.Active).ToList();
         if (activeOems.Count == 0)
         {
-            System.Windows.MessageBox.Show("Yedeklenecek aktif OEM sürücü paketi bulunamadı. Önce tarama yapın.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("OEM Paketi Bulunamadı", "Yedeklenecek aktif üçüncü parti OEM sürücüsü bulunamadı.", "warn");
             return;
         }
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"Sistemdeki {activeOems.Count} aktif üçüncü parti sürücü paketi Yedekleme Kasasına kopyalanacak. Devam edilsin mi?",
-            "Tam Sürücü Yedeği",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.Yes) return;
+        var confirmed = await ShowGlassConfirmAsync(
+            "Tam Aktif Sürücü Yedeği",
+            $"Sistemdeki {activeOems.Count} aktif üçüncü parti OEM sürücü paketi Yedekleme Kasasına kopyalanacak. Devam edilsin mi?",
+            confirmText: "Tümünü Kasaya Yedekle",
+            iconGlyph: "\uE74E");
+        if (!confirmed) return;
 
         SetBusy(true, $"{activeOems.Count} aktif sürücü yedekleniyor...");
         int okCount = 0;
@@ -1712,7 +2550,7 @@ public partial class MainWindow : Window
 
         LoadBackupsIntoUi();
         SetBusy(false, $"{okCount}/{activeOems.Count} sürücü Yedekleme Kasasına kaydedildi.");
-        System.Windows.MessageBox.Show($"{okCount} sürücü başarıyla Yedekleme Kasasına kaydedildi.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowToast("Tam Yedekleme Tamamlandı", $"{okCount} aktif sürücü Yedekleme Kasasına kaydedildi.", "success");
     }
 
     private async void RestoreSelectedBackup_Click(object sender, RoutedEventArgs e)
@@ -1724,25 +2562,23 @@ public partial class MainWindow : Window
 
         if (targets.Count == 0)
         {
-            System.Windows.MessageBox.Show("Lütfen geri yüklemek istediğiniz en az bir yedek seçin.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Yedek Seçilmedi", "Geri yüklemek (Rollback) istediğiniz en az bir yedeği seçin.", "warn");
             return;
         }
 
         if (!SafeCommandRunner.IsAdministrator())
         {
-            PromptElevation("Yedekten sürücü geri yüklemek için Yönetici izni gerekir.");
+            await PromptElevationAsync("Yedekten sürücü geri yüklemek (Rollback) için Yönetici izni gerekir.");
             return;
         }
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"Seçili {targets.Count} yedek sürücü sisteme tekrar kurulacak:\n\n" +
-            string.Join("\n", targets.Take(8).Select(r => $"• {r.OriginalName} ({r.PublishedName}) — v{r.DriverVersion}")) +
-            "\n\nGeri yüklemeyi onaylıyor musunuz?",
-            "Sürücü Geri Yükleme Onayı",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-
-        if (confirm != MessageBoxResult.Yes) return;
+        var preview = string.Join("\n", targets.Take(8).Select(r => $"• {r.OriginalName} ({r.PublishedName}) — v{r.DriverVersion}"));
+        var confirmed = await ShowGlassConfirmAsync(
+            "Sürücü Geri Yükleme (Rollback) Onayı",
+            $"Seçili {targets.Count} yedek sürücü paketi sisteme tekrar kurulacak:",
+            confirmText: "Yedekten Geri Yükle",
+            monoDetails: preview);
+        if (!confirmed) return;
 
         SetBusy(true, $"{targets.Count} sürücü yedekten geri yükleniyor...");
         int restored = 0;
@@ -1755,12 +2591,13 @@ public partial class MainWindow : Window
         }
 
         SetBusy(false, $"{restored}/{targets.Count} sürücü geri yüklendi.");
-        var resultMsg = $"{restored} sürücü başarıyla geri yüklendi." + (errs.Count > 0 ? "\n\nHatalar:\n" + string.Join("\n", errs.Take(4)) : "");
-        System.Windows.MessageBox.Show(resultMsg, "DriverGuard Pro Geri Yükleme", MessageBoxButton.OK,
-            errs.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        if (errs.Count > 0)
+            await ShowGlassNoticeAsync("Geri Yükleme Sonucu", $"{restored} sürücü geri yüklendi.", string.Join("\n", errs.Take(5)), isWarning: true);
+        else
+            ShowToast("Rollback Başarılı", $"{restored} sürücü başarıyla eski sürümüne döndürüldü.", "success");
     }
 
-    private void DeleteSelectedBackup_Click(object sender, RoutedEventArgs e)
+    private async void DeleteSelectedBackup_Click(object sender, RoutedEventArgs e)
     {
         var targets = _backups.Where(b => b.IsSelected).ToList();
         if (targets.Count == 0 && VaultGrid.SelectedItem is BackupRecord single)
@@ -1768,22 +2605,53 @@ public partial class MainWindow : Window
 
         if (targets.Count == 0)
         {
-            System.Windows.MessageBox.Show("Lütfen silmek istediğiniz yedek kayıtlarını seçin.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("Yedek Seçilmedi", "Kasadan silmek istediğiniz yedek kayıtlarını seçin.", "warn");
             return;
         }
 
-        var confirm = System.Windows.MessageBox.Show(
+        var confirmed = await ShowGlassConfirmAsync(
+            "Yedek Kayıtlarını Sil",
             $"Seçili {targets.Count} yedeği kasadan kalıcı olarak silmek istiyor musunuz?",
-            "Yedekleri Sil",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (confirm != MessageBoxResult.Yes) return;
+            confirmText: "Kalıcı Olarak Sil",
+            isDanger: true,
+            iconGlyph: "\uE74D");
+        if (!confirmed) return;
 
         foreach (var rec in targets)
             _vaultService.DeleteBackupRecord(rec);
 
         LoadBackupsIntoUi();
+        ShowToast("Yedekler Silindi", $"{targets.Count} yedek kaydı kasadan kaldırıldı.", "info");
+    }
+
+    private void LaunchSystemRestoreUi_Click(object sender, RoutedEventArgs e)
+    {
+        _vaultService.LaunchWindowsSystemRestoreUi();
+        ShowToast("Sistem Geri Yükleme", "Windows Sistem Geri Yükleme sihirbazı (rstrui.exe) başlatıldı.", "info");
+    }
+
+    private async void ExportOfflineNetworkPack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        using var dlg = new Forms.FolderBrowserDialog
+        {
+            Description = "Çevrimdışı Ağ Sürücüsü Paketinin (Wi-Fi / Ethernet / Bluetooth) kaydedileceği USB veya klasörü seçin",
+            UseDescriptionForTitle = true
+        };
+        if (dlg.ShowDialog() != Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath)) return;
+
+        SetBusy(true, "Aktif Wi-Fi, Ethernet ve Bluetooth sürücüleri SHA-256 doğrulamalı çevrimdışı pakete aktarılıyor...");
+        if (_allStorePackages.Count == 0)
+        {
+            if (_allInstalledDrivers.Count == 0)
+                _allInstalledDrivers = await _driverService.GetInstalledDriversAsync();
+            _allStorePackages = await _driverService.AnalyzeDriverStoreAsync(_allInstalledDrivers);
+        }
+
+        var packDir = Path.Combine(dlg.SelectedPath, $"AegisCore_Cevrimdisi_Ag_Paketi_{DateTime.Now:yyyyMMdd}");
+        var (ok, _, msg) = await _vaultService.ExportOfflineNetworkDriverPackAsync(packDir, _allStorePackages);
+        SetBusy(false, ok ? "Çevrimdışı Ağ Paketi hazırlandı." : "Çevrimdışı Ağ Paketi oluşturulamadı.");
+        await ShowGlassNoticeAsync("Çevrimdışı Ağ Kurtarma Paketi", msg, isWarning: !ok);
     }
 
     private void OpenVaultFolder_Click(object sender, RoutedEventArgs e)
@@ -1809,8 +2677,7 @@ public partial class MainWindow : Window
         SetBusy(true, "Tüm aktif sürücüler çevrimdışı pakete dışa aktarılıyor...");
         var (ok, _, msg) = await _vaultService.ExportOfflineDriverPackAsync(packDir);
         SetBusy(false, ok ? "Çevrimdışı sürücü paketi hazırlandı." : "Çevrimdışı paket oluşturulamadı.");
-        System.Windows.MessageBox.Show(msg, "AegisCore Pro — Çevrimdışı Sürücü Paketi", MessageBoxButton.OK,
-            ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        await ShowGlassNoticeAsync("Çevrimdışı Tam Sürücü Paketi", msg, isWarning: !ok);
     }
 
     private async void InstallOfflineFolder_Click(object sender, RoutedEventArgs e)
@@ -1818,7 +2685,7 @@ public partial class MainWindow : Window
         if (_isBusy) return;
         if (!SafeCommandRunner.IsAdministrator())
         {
-            PromptElevation("Çevrimdışı klasörden sürücü kurmak için Yönetici izni gerekir.");
+            await PromptElevationAsync("Çevrimdışı klasörden sürücü kurmak için Yönetici izni gerekir.");
             return;
         }
 
@@ -1829,23 +2696,42 @@ public partial class MainWindow : Window
         };
         if (dlg.ShowDialog() != Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath)) return;
 
-        var confirm = System.Windows.MessageBox.Show(
-            $"Seçilen klasördeki tüm uyumlu .inf sürücü paketleri internetsiz olarak kurulacak:\n\n{dlg.SelectedPath}\n\nDevam edilsin mi?",
-            "Çevrimdışı Sürücü Kurulum Onayı", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.Yes) return;
+        var confirmed = await ShowGlassConfirmAsync(
+            "Çevrimdışı Saf Sürücü Kurulumu",
+            "Seçilen klasör SHA-256 bütünlük kontrolü, Windows Defender taraması ve Bloatware filtresinden geçirilerek yalnızca saf .inf sürücüleri kurulacaktır.",
+            confirmText: "Doğrula ve Kur",
+            monoDetails: dlg.SelectedPath);
+        if (!confirmed) return;
 
-        SetBusy(true, "Çevrimdışı klasörden sürücüler kuruluyor...");
+        SetBusy(true, "SHA-256, Defender ve Bloatware kontrolüyle çevrimdışı sürücüler kuruluyor...");
         var (ok, msg) = await _vaultService.InstallOfflineDriverFolderAsync(dlg.SelectedPath);
-        SetBusy(false, ok ? "Çevrimdışı sürücü kurulumu tamamlandı." : "Çevrimdışı kurulum tamamlandı (uyarılı).");
-        System.Windows.MessageBox.Show(msg, "AegisCore Pro — Çevrimdışı Kurulum", MessageBoxButton.OK,
-            ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        SetBusy(false, ok ? "Çevrimdışı sürücü kurulumu tamamlandı." : "Çevrimdışı kurulum uyarılı tamamlandı.");
+        await ShowGlassNoticeAsync("Çevrimdışı Kurulum Sonucu", msg, isWarning: !ok);
     }
+
+    // =========================================================================
+    // PAGE 9 & 10: THEMES, SETTINGS, AUDIT FILTERS & SELF-UPDATER
+    // =========================================================================
+
+    private void AuditCategoryFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string tag)
+        {
+            _auditCategoryFilter = tag;
+            ApplyAuditFilter();
+        }
+    }
+
+    private void AuditSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyAuditFilter();
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
         _settings.AutoMonitorEnabled = ChkAutoMonitor.IsChecked == true;
         _settings.MinimizeToTray = ChkMinimizeTray.IsChecked == true;
         _settings.NotifyOnUpdates = ChkNotifications.IsChecked == true;
+        _settings.NotifyOnlyCritical = ChkNotifyOnlyCritical.IsChecked == true;
+        _settings.WhqlOnlyMode = ChkWhqlOnly.IsChecked == true;
+        _settings.AutoBackupBeforeInstall = ChkAutoBackupBeforeInstall.IsChecked == true;
         _settings.IncludeAppUpdates = ChkIncludeApps.IsChecked == true;
         _settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
 
@@ -1857,10 +2743,10 @@ public partial class MainWindow : Window
 
         _settingsService.Save(_settings);
         ConfigureMonitorTimer();
-        _audit.Log("Ayarlar", "İzleme ve bildirim ayarları kaydedildi", "Başarılı",
-            $"Otomatik İzleme: {_settings.AutoMonitorEnabled}, Sıklık: {_settings.CheckIntervalMinutes} dk");
+        _audit.Log("Ayarlar", "İzleme, WHQL ve bildirim politikası kaydedildi", "Başarılı",
+            $"Otomatik İzleme: {_settings.AutoMonitorEnabled}, Sıklık: {_settings.CheckIntervalMinutes} dk, WHQL: {_settings.WhqlOnlyMode}");
 
-        System.Windows.MessageBox.Show("Ayarlar kaydedildi ve sürekli izleme güncellendi.", "DriverGuard Pro", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowToast("Ayarlar Kaydedildi", "Sürekli izleme ve güvenlik politikaları güncellendi.", "success");
     }
 
     private async Task CheckForAppUpdateAsync(bool manual)
@@ -1876,15 +2762,13 @@ public partial class MainWindow : Window
                 _trayIcon?.ShowBalloonTip(
                     6000,
                     $"AegisCore Pro {rel.TagName} Yayında!",
-                    "Yeni sürümü hemen indirmek için AegisCore Pro penceresindeki 'Şimdi Güncelle' düğmesine basın.",
+                    "Yeni sürümü hemen indirmek için 'Şimdi Güncelle' düğmesine basın.",
                     Forms.ToolTipIcon.Info);
             }
         }
         else if (manual)
         {
-            System.Windows.MessageBox.Show(
-                $"AegisCore Pro güncel! Şu an en son sürümü ({AppUpdaterService.CurrentVersionText}) kullanıyorsunuz.",
-                "AegisCore Pro Güncelleyici", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowToast("AegisCore Pro Güncel", $"En son sürümü ({AppUpdaterService.CurrentVersionText}) kullanıyorsunuz.", "success");
         }
     }
 
@@ -1911,14 +2795,14 @@ public partial class MainWindow : Window
         var (ok, msg) = await _appUpdater.DownloadAndApplyUpdateAsync(_pendingAppRelease, prog);
         if (ok && !string.IsNullOrWhiteSpace(_pendingAppRelease.ZipDownloadUrl))
         {
-            System.Windows.MessageBox.Show(msg, "AegisCore Pro Güncelleme", MessageBoxButton.OK, MessageBoxImage.Information);
+            await ShowGlassNoticeAsync("AegisCore Pro Güncelleme Hazır", msg);
             ExitApplication();
         }
         else
         {
             AppUpdateNowButton.IsEnabled = true;
             AppUpdateProgressBar.Visibility = Visibility.Collapsed;
-            System.Windows.MessageBox.Show(msg, "AegisCore Pro Güncelleme", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowToast("Güncelleme Uyarısı", msg, "warn");
         }
     }
 
@@ -1937,6 +2821,9 @@ public partial class MainWindow : Window
 
     private void ApplyCurrentThemeAndRefresh()
     {
+        _settings.ThemeId = ThemeService.NormalizeThemeId(_settings.ThemeId);
+        _settings.TitleBarStyle = ThemeService.NormalizeTitleBarMode(_settings.TitleBarStyle);
+
         var wpPreview = ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.TitleBarStyle);
         WallpaperColorPreviewDot.Fill = new SolidColorBrush(wpPreview);
         SetActiveNav(_activePage);
@@ -1945,14 +2832,15 @@ public partial class MainWindow : Window
         HighlightProcessSortPills();
         HighlightPowerButtons();
         HighlightTitleBarStyleButtons();
+        UpdateDashboardKpisAndHealth();
     }
 
     private void HighlightTitleBarStyleButtons()
     {
         var activeBg = ResBrush("BgAccentSubtle");
-        var activeBorder = ResBrush("AccentBlue");
+        var activeBorder = ResBrush("AccentCyan");
         var normalBg = ResBrush("BgElevated");
-        var normalBorder = ResBrush("BorderStrong");
+        var normalBorder = ResBrush("BorderSubtle");
 
         void StyleBtn(System.Windows.Controls.Button b, bool active)
         {
@@ -1960,25 +2848,37 @@ public partial class MainWindow : Window
             b.BorderBrush = active ? activeBorder : normalBorder;
         }
 
-        StyleBtn(BtnTitleBarWpSoft, _settings.TitleBarStyle == "WallpaperSoft");
-        StyleBtn(BtnTitleBarWpVibrant, _settings.TitleBarStyle == "WallpaperVibrant");
-        StyleBtn(BtnTitleBarUnified, _settings.TitleBarStyle == "ThemeUnified");
+        var mode = ThemeService.NormalizeTitleBarMode(_settings.TitleBarStyle);
+        StyleBtn(BtnTitleBarWpSoft, mode == "wallpaper-soft");
+        StyleBtn(BtnTitleBarWpVibrant, mode == "wallpaper-vivid");
+        StyleBtn(BtnTitleBarUnified, mode == "theme-match");
+    }
+
+    private void RefreshWallpaperColor_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyCurrentThemeAndRefresh();
+        _audit.Log("Tema", "Masaüstü duvar kağıdı baskın tonu yeniden tarandı ve başlık çubuğuna uygulandı", "Başarılı");
+        ShowToast("Duvar Kağıdı Senkronize Edildi", "Mica/Acrylic cam katmanı duvar kağıdı renginizle güncellendi.", "success");
     }
 
     private void TitleBarStyle_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string style)
         {
-            _settings.TitleBarStyle = style;
-            _settings.MatchTitleBarToWallpaper = style != "ThemeUnified";
+            _settings.TitleBarStyle = ThemeService.NormalizeTitleBarMode(style);
+            _settings.MatchTitleBarToWallpaper = _settings.TitleBarStyle != "theme-match";
             _settingsService.Save(_settings);
             ApplyCurrentThemeAndRefresh();
-            HeaderStatusText.Text = style switch
+
+            var desc = _settings.TitleBarStyle switch
             {
-                "WallpaperVibrant" => "Başlık çubuğu duvar kağıdınızın canlı mücevher tonuna ayarlandı.",
-                "ThemeUnified" => "Başlık çubuğu seçili tema başlığıyla yekpare birleştirildi.",
-                _ => "Başlık çubuğu duvar kağıdınızın yumuşak uyumlu tonuna ayarlandı."
+                "wallpaper-vivid" => "Başlık çubuğu duvar kağıdınızın canlı Acrylic tonuna ayarlandı.",
+                "theme-match" => "Başlık çubuğu seçili tema başlığıyla tek parça (Oksijen) birleştirildi.",
+                _ => "Başlık çubuğu duvar kağıdınızın yumuşak Mica tonuna ayarlandı."
             };
+            HeaderStatusText.Text = desc;
+            _audit.Log("Tema", $"Başlık çubuğu modu değiştirildi: {_settings.TitleBarStyle}", "Başarılı", desc);
+            ShowToast("Başlık Çubuğu Modu", desc, "info");
         }
     }
 
@@ -1986,30 +2886,31 @@ public partial class MainWindow : Window
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string themeId)
         {
-            _settings.ThemeId = themeId;
+            _settings.ThemeId = ThemeService.NormalizeThemeId(themeId);
             _settingsService.Save(_settings);
             ApplyCurrentThemeAndRefresh();
-            var palette = ThemeService.GetTheme(themeId);
+            var palette = ThemeService.GetTheme(_settings.ThemeId);
             HeaderStatusText.Text = $"Tema uygulandı: {palette.DisplayName} ({palette.Group})";
-            _audit.Log("Görünüm", $"Tema uygulandı: {palette.DisplayName}", "Başarılı",
-                $"Grup: {palette.Group} | Başlık Çubuğu: {_settings.TitleBarStyle}");
+            _audit.Log("Tema", $"Canlı tema değiştirildi: {palette.DisplayName}", "Başarılı",
+                $"ID: {palette.Id} | Grup: {palette.Group} | Başlık Modu: {_settings.TitleBarStyle}");
+            ShowToast("Tema Uygulandı", $"{palette.DisplayName} ({palette.Group}) canlı olarak etkinleştirildi.", "success");
         }
     }
 
-    private void ElevateButton_Click(object sender, RoutedEventArgs e)
+    private async void ElevateButton_Click(object sender, RoutedEventArgs e)
     {
-        PromptElevation("Kurulum, eski sürücü temizliği, geri yükleme noktası ve yedekten geri yükleme işlemleri için Yönetici modunda yeniden başlatılacak.");
+        await PromptElevationAsync("Kurulum, eski sürücü temizliği, geri yükleme noktası ve yedekten geri yükleme işlemleri için Yönetici modunda yeniden başlatılacak.");
     }
 
-    private void PromptElevation(string reason)
+    private async Task PromptElevationAsync(string reason)
     {
-        var res = System.Windows.MessageBox.Show(
-            $"{reason}\n\nDriverGuard Pro'yu Yönetici olarak yeniden başlatmak ister misiniz?",
-            "Yönetici İzni Gerekli",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+        var confirmed = await ShowGlassConfirmAsync(
+            "Yönetici Yetkisi Gerekli",
+            $"{reason}\n\nAegisCore Pro'yu şimdi Yönetici modunda yeniden başlatmak ister misiniz?",
+            confirmText: "Yönetici Modunda Başlat",
+            iconGlyph: "\uE7EF");
 
-        if (res == MessageBoxResult.Yes && SafeCommandRunner.RestartAsAdministrator())
+        if (confirmed && SafeCommandRunner.RestartAsAdministrator())
         {
             ExitApplication();
         }

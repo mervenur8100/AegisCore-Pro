@@ -1,0 +1,283 @@
+{
+  "meta": {
+    "project": "AegisCore Pro v7.0 — Sistem, Sürücü & Sızma Kalkanı",
+    "aesthetic": "Cyber-Glass Luxury Desktop OS",
+    "version": "7.0.0",
+    "typography": {
+      "uiFont": "'Plus Jakarta Sans', 'Segoe UI Variable', 'Inter', system-ui, sans-serif",
+      "monoFont": "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+      "scale": {
+        "pageTitle": "22px",
+        "sectionTitle": "15px",
+        "cardTitle": "14px",
+        "body": "13px",
+        "caption": "11.5px",
+        "micro": "10.5px",
+        "kpiHero": "28px"
+      }
+    },
+    "radii": {
+      "window": "16px",
+      "card": "14px",
+      "modal": "18px",
+      "control": "10px",
+      "pill": "9999px"
+    },
+    "glass": {
+      "blurCard": "20px",
+      "blurSidebar": "24px",
+      "blurModal": "28px",
+      "specularBorder": "1px solid rgba(255, 255, 255, 0.09)",
+      "hoverBorder": "1px solid rgba(255, 255, 255, 0.18)"
+    },
+    "motion": {
+      "fast": "140ms cubic-bezier(0.22, 1, 0.36, 1)",
+      "normal": "240ms cubic-bezier(0.22, 1, 0.36, 1)",
+      "slow": "420ms cubic-bezier(0.16, 1, 0.3, 1)",
+      "shimmerDuration": "2.8s"
+    }
+  },
+  "titleBarModes": [
+    {
+      "id": "wallpaper-soft",
+      "name": "Duvar Kağıdı Yumuşak",
+      "description": "Zarif ve dengeli duvar kağıdı tonu (Mica / düşük doygunluklu cam).",
+      "tintOpacity": 0.14
+    },
+    {
+      "id": "wallpaper-vivid",
+      "name": "Duvar Kağıdı Canlı Vurgu",
+      "description": "Belirgin hissedilen canlı duvar kağıdı tonu (Acrylic vurgu).",
+      "tintOpacity": 0.32
+    },
+    {
+      "id": "theme-match",
+      "name": "Tema ile Birebir (Oksijen)",
+      "description": "Uygulama başlığıyla kesintisiz bütünleşen tek parça yüzey.",
+      "tintOpacity": 1.0
+    }
+  ],
+  "themes": [
+    {
+      "id": "okyanus-anhrasit",
+      "group": "soft",
+      "name": "Okyanus Anhrasit",
+      "subtitle": "Dengeli, sakin dokunsal koyu ton",
+      "mode": "dark",
+      "bgBase": "#0A101D",
+      "bgElevated": "rgba(17, 26, 44, 0.72)",
+      "bgSidebar": "rgba(11, 18, 32, 0.84)",
+      "accentPrimary": "#38BDF8",
+      "accentSecondary": "#6366F1",
+      "textPrimary": "#F1F5F9",
+      "textSecondary": "#94A3B8",
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "danger": "#EF4444",
+      "aurora": [
+        "#0EA5E9",
+        "#4F46E5",
+        "#14B8A6"
+      ]
+    },
+    {
+      "id": "kuzey-buzulu",
+      "group": "soft",
+      "name": "Kuzey Buzulu (Navil)",
+      "subtitle": "İskandinav buz mavisi stil, sıfır göz yorgunluğu",
+      "mode": "dark",
+      "bgBase": "#09131F",
+      "bgElevated": "rgba(15, 29, 46, 0.72)",
+      "bgSidebar": "rgba(10, 21, 35, 0.86)",
+      "accentPrimary": "#60A5FA",
+      "accentSecondary": "#22D3EE",
+      "textPrimary": "#F0F9FF",
+      "textSecondary": "#8FAAC8",
+      "success": "#34D399",
+      "warning": "#FBBF24",
+      "danger": "#F87171",
+      "aurora": [
+        "#3B82F6",
+        "#06B6D4",
+        "#818CF8"
+      ]
+    },
+    {
+      "id": "kadife-lavanta",
+      "group": "soft",
+      "name": "Kadife Lavanta",
+      "subtitle": "Yumuşak gece moru ve pastel menekşe",
+      "mode": "dark",
+      "bgBase": "#110D1D",
+      "bgElevated": "rgba(27, 21, 46, 0.72)",
+      "bgSidebar": "rgba(18, 13, 32, 0.86)",
+      "accentPrimary": "#A78BFA",
+      "accentSecondary": "#EC4899",
+      "textPrimary": "#F5F3FF",
+      "textSecondary": "#A89EC9",
+      "success": "#34D399",
+      "warning": "#FBBF24",
+      "danger": "#FB7185",
+      "aurora": [
+        "#8B5CF6",
+        "#D946EF",
+        "#6366F1"
+      ]
+    },
+    {
+      "id": "adacayi-cam",
+      "group": "soft",
+      "name": "Adaçayı & Çam",
+      "subtitle": "Doğal yeşil çamlı dinlendirici palet",
+      "mode": "dark",
+      "bgBase": "#0A1512",
+      "bgElevated": "rgba(17, 34, 29, 0.72)",
+      "bgSidebar": "rgba(11, 23, 19, 0.86)",
+      "accentPrimary": "#34D399",
+      "accentSecondary": "#2DD4BF",
+      "textPrimary": "#ECFDF5",
+      "textSecondary": "#8CB5A7",
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "danger": "#F87171",
+      "aurora": [
+        "#10B981",
+        "#0D9488",
+        "#059669"
+      ]
+    },
+    {
+      "id": "inci-gun-isigi",
+      "group": "soft",
+      "name": "İnci Gün Işığı (Açık)",
+      "subtitle": "Göz almayan mat porselen yüzeyler, keskin okunabilirlik",
+      "mode": "light",
+      "bgBase": "#F2F5FA",
+      "bgElevated": "rgba(255, 255, 255, 0.80)",
+      "bgSidebar": "rgba(246, 249, 253, 0.90)",
+      "accentPrimary": "#2563EB",
+      "accentSecondary": "#0EA5E9",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "success": "#059669",
+      "warning": "#D97706",
+      "danger": "#DC2626",
+      "aurora": [
+        "#93C5FD",
+        "#A5F3FC",
+        "#C7D2FE"
+      ]
+    },
+    {
+      "id": "duvar-kagidi-dinamik",
+      "group": "vivid",
+      "name": "Duvar Kağıdı Dinamik",
+      "subtitle": "Masaüstü duvar kağıdınızdan taranıp otomatik uyumlanır",
+      "mode": "dark",
+      "bgBase": "#0C111E",
+      "bgElevated": "rgba(20, 29, 48, 0.70)",
+      "bgSidebar": "rgba(13, 20, 34, 0.82)",
+      "accentPrimary": "#38BDF8",
+      "accentSecondary": "#A855F7",
+      "textPrimary": "#F8FAFC",
+      "textSecondary": "#94A3B8",
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "danger": "#EF4444",
+      "aurora": [
+        "#0EA5E9",
+        "#8B5CF6",
+        "#EC4899"
+      ],
+      "dynamicWallpaperSync": true
+    },
+    {
+      "id": "obsidyen-siber",
+      "group": "vivid",
+      "name": "Obsidyen Siber",
+      "subtitle": "Saf OLED karbon siyah ve elektrik mavisi kontrast",
+      "mode": "dark",
+      "bgBase": "#05070B",
+      "bgElevated": "rgba(13, 18, 28, 0.78)",
+      "bgSidebar": "rgba(7, 10, 16, 0.92)",
+      "accentPrimary": "#00E5FF",
+      "accentSecondary": "#3B82F6",
+      "textPrimary": "#F8FAFC",
+      "textSecondary": "#7E8FA6",
+      "success": "#00E676",
+      "warning": "#FFB300",
+      "danger": "#FF1744",
+      "aurora": [
+        "#00E5FF",
+        "#2563EB",
+        "#7C3AED"
+      ]
+    },
+    {
+      "id": "yakut-karbon",
+      "group": "vivid",
+      "name": "Yakut Karbon",
+      "subtitle": "Koyu volkanik karbon üzerine kıvılcım yakut vurgusu",
+      "mode": "dark",
+      "bgBase": "#11090C",
+      "bgElevated": "rgba(29, 15, 20, 0.76)",
+      "bgSidebar": "rgba(19, 10, 14, 0.88)",
+      "accentPrimary": "#F43F5E",
+      "accentSecondary": "#FB923C",
+      "textPrimary": "#FFF1F2",
+      "textSecondary": "#B8939C",
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "danger": "#FF2E54",
+      "aurora": [
+        "#E11D48",
+        "#F97316",
+        "#9F1239"
+      ]
+    },
+    {
+      "id": "zumrut-matris",
+      "group": "vivid",
+      "name": "Zümrüt Matris",
+      "subtitle": "Siber güvenlik konsolu estetiği, yüksek netlikli neon zümrüt",
+      "mode": "dark",
+      "bgBase": "#050E0B",
+      "bgElevated": "rgba(12, 27, 21, 0.76)",
+      "bgSidebar": "rgba(7, 17, 13, 0.90)",
+      "accentPrimary": "#00F5A0",
+      "accentSecondary": "#00D9F5",
+      "textPrimary": "#ECFDF5",
+      "textSecondary": "#7DA898",
+      "success": "#00F5A0",
+      "warning": "#FBBF24",
+      "danger": "#FB7185",
+      "aurora": [
+        "#00F5A0",
+        "#00D9F5",
+        "#059669"
+      ]
+    },
+    {
+      "id": "kraliyet-altin",
+      "group": "vivid",
+      "name": "Kraliyet Gece & Altın",
+      "subtitle": "Lüks gece laciverti üzerinde sıcak şampanya altın detaylar",
+      "mode": "dark",
+      "bgBase": "#0B0D14",
+      "bgElevated": "rgba(21, 24, 36, 0.78)",
+      "bgSidebar": "rgba(13, 15, 24, 0.90)",
+      "accentPrimary": "#F5C26B",
+      "accentSecondary": "#D97706",
+      "textPrimary": "#FAF8F5",
+      "textSecondary": "#A19B90",
+      "success": "#34D399",
+      "warning": "#F59E0B",
+      "danger": "#F43F5E",
+      "aurora": [
+        "#D97706",
+        "#F59E0B",
+        "#312E81"
+      ]
+    }
+  ]
+}

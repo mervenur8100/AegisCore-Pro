@@ -4,56 +4,127 @@
              StartupUri="MainWindow.xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <!-- Dynamic Studio Color Palette Defaults (Okyanus Arduvaz Soft) -->
-        <SolidColorBrush x:Key="BgCanvas" Color="#0D1117"/>
-        <SolidColorBrush x:Key="BgSidebar" Color="#11161F"/>
-        <SolidColorBrush x:Key="BgHeader" Color="#0F141C"/>
-        <SolidColorBrush x:Key="BgSurface" Color="#161C26"/>
-        <SolidColorBrush x:Key="BgElevated" Color="#1E2633"/>
-        <SolidColorBrush x:Key="BgHover" Color="#1E2633"/>
-        <SolidColorBrush x:Key="BgAccentSubtle" Color="#16253D"/>
-        <SolidColorBrush x:Key="BorderAccentSubtle" Color="#26436E"/>
-        <SolidColorBrush x:Key="BorderSubtle" Color="#222B3A"/>
-        <SolidColorBrush x:Key="BorderStrong" Color="#334155"/>
+        <!-- ======================================================================= -->
+        <!-- AEGISCORE PRO v7.0 — CYBER-GLASS LUXURY DESKTOP OS DESIGN TOKENS        -->
+        <!-- ======================================================================= -->
+        <SolidColorBrush x:Key="BgCanvas" Color="#0A101D"/>
+        <SolidColorBrush x:Key="BgSidebar" Color="#DF0B1220"/>
+        <SolidColorBrush x:Key="BgHeader" Color="#E60C1424"/>
+        <SolidColorBrush x:Key="BgTitleBar" Color="#F00C1424"/>
+        <SolidColorBrush x:Key="BgSurface" Color="#CC111A2C"/>
+        <SolidColorBrush x:Key="BgElevated" Color="#D917243B"/>
+        <SolidColorBrush x:Key="BgHover" Color="#D917243B"/>
+        <SolidColorBrush x:Key="BgAccentSubtle" Color="#2E38BDF8"/>
+        <SolidColorBrush x:Key="BorderAccentSubtle" Color="#5538BDF8"/>
+        <SolidColorBrush x:Key="BorderSubtle" Color="#1FFFFFFF"/>
+        <SolidColorBrush x:Key="BorderStrong" Color="#36FFFFFF"/>
 
-        <Color x:Key="HeroStartColor">#162235</Color>
-        <Color x:Key="HeroEndColor">#121822</Color>
+        <Color x:Key="HeroStartColor">#14243D</Color>
+        <Color x:Key="HeroEndColor">#0D1628</Color>
 
-        <SolidColorBrush x:Key="TextPrimary" Color="#E6EDF3"/>
+        <SolidColorBrush x:Key="TextPrimary" Color="#F1F5F9"/>
         <SolidColorBrush x:Key="TextSecondary" Color="#94A3B8"/>
         <SolidColorBrush x:Key="TextMuted" Color="#64748B"/>
+        <SolidColorBrush x:Key="OnAccentText" Color="#FFFFFF"/>
 
-        <SolidColorBrush x:Key="AccentBlue" Color="#2563EB"/>
-        <SolidColorBrush x:Key="AccentCyan" Color="#60A5FA"/>
-        <SolidColorBrush x:Key="AccentGreen" Color="#22C55E"/>
+        <SolidColorBrush x:Key="AccentBlue" Color="#38BDF8"/>
+        <SolidColorBrush x:Key="AccentCyan" Color="#38BDF8"/>
+        <SolidColorBrush x:Key="AccentSecondaryBrush" Color="#6366F1"/>
+        <SolidColorBrush x:Key="AccentGreen" Color="#10B981"/>
         <SolidColorBrush x:Key="AccentAmber" Color="#F59E0B"/>
         <SolidColorBrush x:Key="AccentRed" Color="#EF4444"/>
         <SolidColorBrush x:Key="AccentPurple" Color="#A855F7"/>
 
-        <!-- Icon Font -->
+        <LinearGradientBrush x:Key="CtaGradientBrush" StartPoint="0,0" EndPoint="1,0.8">
+            <GradientStop Color="#38BDF8" Offset="0"/>
+            <GradientStop Color="#6366F1" Offset="1"/>
+        </LinearGradientBrush>
+
+        <SolidColorBrush x:Key="Aurora1Brush" Color="#0EA5E9"/>
+        <SolidColorBrush x:Key="Aurora2Brush" Color="#4F46E5"/>
+        <SolidColorBrush x:Key="Aurora3Brush" Color="#14B8A6"/>
+
+        <SolidColorBrush x:Key="WarnBannerBg" Color="#26F59E0B"/>
+        <SolidColorBrush x:Key="WarnBannerBorder" Color="#66F59E0B"/>
+        <SolidColorBrush x:Key="WarnBannerText" Color="#FDE68A"/>
+        <SolidColorBrush x:Key="TrustBannerBg" Color="#1F10B981"/>
+        <SolidColorBrush x:Key="TrustBannerBorder" Color="#5510B981"/>
+        <SolidColorBrush x:Key="TrustBannerText" Color="#6EE7B7"/>
+        <SolidColorBrush x:Key="ModalScrimBrush" Color="#AA030712"/>
+
+        <!-- Typography Tokens (design-tokens.json) -->
+        <FontFamily x:Key="UiFont">Plus Jakarta Sans, Segoe UI Variable Display, Segoe UI, Inter</FontFamily>
+        <FontFamily x:Key="MonoFont">JetBrains Mono, Cascadia Code, Consolas</FontFamily>
         <FontFamily x:Key="IconFont">Segoe MDL2 Assets</FontFamily>
 
-        <!-- Primary Button -->
+        <!-- Tabular Numeric Monospace TextBlock Style -->
+        <Style x:Key="MonoText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <!-- Glass Card Surface Style (14px radius, specular border, crisp hover highlight — no shared Freezable!) -->
+        <Style x:Key="GlassCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Primary Shimmer CTA Gradient Button (10px radius + periodic light sweep targeting FrameworkElement) -->
         <Style TargetType="Button" x:Key="PrimaryButton">
-            <Setter Property="Background" Value="{DynamicResource AccentBlue}"/>
+            <Setter Property="Background" Value="{DynamicResource CtaGradientBrush}"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Padding" Value="15,8.5"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="10" ClipToBounds="True">
+                            <Grid>
+                                <Border Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <!-- Periodic Shimmer Sweep Layer (Self-targeted EventTrigger -> zero ControlTemplate NameScope issues!) -->
+                                <Rectangle Width="54" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0.26">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0"/>
+                                            <GradientStop Color="#99FFFFFF" Offset="0.5"/>
+                                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                    <Rectangle.RenderTransform>
+                                        <TranslateTransform X="-90"/>
+                                    </Rectangle.RenderTransform>
+                                    <Rectangle.Triggers>
+                                        <EventTrigger RoutedEvent="Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                                     From="-90" To="280" Duration="0:0:1.1" BeginTime="0:0:1.8"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Rectangle.Triggers>
+                                </Rectangle>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.88"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.91"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.75"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.78"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="border" Property="Opacity" Value="0.42"/>
@@ -64,16 +135,21 @@
             </Setter>
         </Style>
 
-        <!-- Secondary Button (Fully Dynamic Theme-Aware) -->
-        <Style TargetType="Button" x:Key="SecondaryButton" BasedOn="{StaticResource PrimaryButton}">
+        <!-- Secondary Glass Button (10px radius) -->
+        <Style TargetType="Button" x:Key="SecondaryButton">
             <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -81,7 +157,7 @@
                                 <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentCyan}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.8"/>
+                                <Setter TargetName="border" Property="Opacity" Value="0.80"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="border" Property="Opacity" Value="0.42"/>
@@ -92,48 +168,115 @@
             </Setter>
         </Style>
 
-        <!-- Compact Toolbar / Bulk Action Button -->
+        <!-- Compact Glass Toolbar Button -->
         <Style TargetType="Button" x:Key="ToolbarButton" BasedOn="{StaticResource SecondaryButton}">
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Padding" Value="11,5.5"/>
             <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
         </Style>
 
-        <!-- Filter Pill Button -->
+        <!-- Capsule Filter Pill Button (9999px pill radius) -->
         <Style TargetType="Button" x:Key="FilterPillButton" BasedOn="{StaticResource ToolbarButton}">
-            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="Padding" Value="13,5.5"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="16" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentCyan}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
-        <!-- Success Button -->
+        <!-- Success Shimmer Button -->
         <Style TargetType="Button" x:Key="SuccessButton" BasedOn="{StaticResource PrimaryButton}">
-            <Setter Property="Background" Value="#15803D"/>
+            <Setter Property="Background" Value="{DynamicResource AccentGreen}"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
 
         <!-- Danger Button -->
         <Style TargetType="Button" x:Key="DangerButton" BasedOn="{StaticResource PrimaryButton}">
-            <Setter Property="Background" Value="#B91C1C"/>
+            <Setter Property="Background" Value="{DynamicResource AccentRed}"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
 
-        <!-- Sidebar Navigation Button -->
+        <!-- Frameless Window Caption Buttons (Minimize, Maximize, Close) -->
+        <Style TargetType="Button" x:Key="WindowControlButton">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource BgElevated}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="Button" x:Key="WindowCloseButton" BasedOn="{StaticResource WindowControlButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#E11D48"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Sidebar Navigation Button with 3px Neon Active Indicator Bar -->
         <Style TargetType="Button" x:Key="NavButton">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="12.8"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Padding" Value="12,8.5"/>
             <Setter Property="Margin" Value="0,1.5"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="10">
+                            <Grid>
+                                <!-- 3px Left Neon Active Bar (Bound to BorderBrush when active!) -->
+                                <Border Width="3" Height="18" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        CornerRadius="2" Background="{TemplateBinding BorderBrush}"/>
+                                <Border Padding="{TemplateBinding Padding}" Margin="4,0,0,0">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -146,19 +289,20 @@
             </Setter>
         </Style>
 
-        <!-- Modern Search TextBox with Placeholder via Tag -->
+        <!-- Modern Glass Search TextBox -->
         <Style TargetType="TextBox" x:Key="SearchBoxStyle">
             <Setter Property="Background" Value="{DynamicResource BgCanvas}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="CaretBrush" Value="{DynamicResource AccentCyan}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Padding" Value="11,6.5"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
                             <Grid Margin="{TemplateBinding Padding}">
                                 <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="placeholder" Text="{TemplateBinding Tag}" Foreground="{DynamicResource TextMuted}" IsHitTestVisible="False" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -169,7 +313,7 @@
                                 <Setter TargetName="placeholder" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentCyan}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -177,7 +321,47 @@
             </Setter>
         </Style>
 
-        <!-- Modern CheckBox -->
+        <!-- Modern Toggle Switch Style (for Settings & Toolbar Switches) -->
+        <Style x:Key="ToggleSwitchStyle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="track" Width="38" Height="20" CornerRadius="10"
+                                    Background="{DynamicResource BgElevated}"
+                                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <Ellipse x:Name="knob" Width="14" Height="14" Fill="{DynamicResource TextSecondary}"
+                                         HorizontalAlignment="Left" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                            </Border>
+                            <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="track" Property="Background" Value="{DynamicResource AccentBlue}"/>
+                                <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                                <Setter TargetName="knob" Property="Fill" Value="{DynamicResource OnAccentText}"/>
+                                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="knob" Property="Margin" Value="0,0,2,0"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccentCyan}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="track" Property="Opacity" Value="0.38"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Default CheckBox (used inside DataGrid selection columns) -->
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -187,8 +371,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border x:Name="box" Width="17" Height="17" CornerRadius="4" Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1.5" VerticalAlignment="Center">
-                                <TextBlock x:Name="check" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            <Border x:Name="box" Width="18" Height="18" CornerRadius="5" Background="{DynamicResource BgCanvas}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1.5" VerticalAlignment="Center">
+                                <TextBlock x:Name="check" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource OnAccentText}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Border>
                             <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
@@ -202,7 +386,7 @@
                                 <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentCyan}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="box" Property="Opacity" Value="0.35"/>
+                                <Setter TargetName="box" Property="Opacity" Value="0.30"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -210,7 +394,7 @@
             </Setter>
         </Style>
 
-        <!-- Modern ProgressBar -->
+        <!-- Smooth Glass ProgressBar -->
         <Style TargetType="ProgressBar">
             <Setter Property="Height" Value="7"/>
             <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
@@ -229,7 +413,7 @@
 
         <!-- Sleek ScrollBar -->
         <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="8"/>
+            <Setter Property="Width" Value="7"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -252,16 +436,16 @@
             </Setter>
         </Style>
 
-        <!-- Custom Fully-Themed Fluent ComboBox (No white Win32 dropdown!) -->
+        <!-- Custom Glass ComboBox -->
         <Style TargetType="ComboBoxItem">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Padding" Value="11,7"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="2,1">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}" Margin="2,1">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -281,9 +465,9 @@
         <Style TargetType="ComboBox">
             <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="11,6"/>
+            <Setter Property="Padding" Value="12,6.5"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -298,10 +482,10 @@
                                     <ControlTemplate TargetType="ToggleButton">
                                         <Border x:Name="bd"
                                                 Background="{DynamicResource BgElevated}"
-                                                BorderBrush="{DynamicResource BorderStrong}"
+                                                BorderBrush="{DynamicResource BorderSubtle}"
                                                 BorderThickness="1"
-                                                CornerRadius="7"
-                                                Padding="11,6">
+                                                CornerRadius="10"
+                                                Padding="12,6.5">
                                             <DockPanel>
                                                 <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                                 <Border Width="1"/>
@@ -319,7 +503,7 @@
                                               IsHitTestVisible="False"
                                               Content="{TemplateBinding SelectionBoxItem}"
                                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                              Margin="11,6,28,6"
+                                              Margin="12,6.5,28,6.5"
                                               VerticalAlignment="Center"
                                               HorizontalAlignment="Left"/>
                             <Popup x:Name="Popup"
@@ -328,10 +512,10 @@
                                    AllowsTransparency="True"
                                    Focusable="False"
                                    PopupAnimation="Fade">
-                                <Border Background="{DynamicResource BgSurface}"
+                                <Border Background="{DynamicResource BgSidebar}"
                                         BorderBrush="{DynamicResource BorderStrong}"
                                         BorderThickness="1"
-                                        CornerRadius="8"
+                                        CornerRadius="10"
                                         Margin="0,4,0,0"
                                         Padding="4"
                                         MinWidth="{TemplateBinding ActualWidth}">
@@ -346,7 +530,7 @@
             </Setter>
         </Style>
 
-        <!-- Modern Fluent TabControl -->
+        <!-- Glass Pill TabControl & TabItem -->
         <Style TargetType="TabControl">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -359,7 +543,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Margin="0,0,0,14">
+                            <Border Grid.Row="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="12" Padding="4" HorizontalAlignment="Left" Margin="0,0,0,14">
                                 <TabPanel IsItemsHost="True"/>
                             </Border>
                             <ContentPresenter Grid.Row="1" ContentSource="SelectedContent"/>
@@ -371,20 +555,21 @@
 
         <Style TargetType="TabItem">
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="16,10"/>
-            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Padding" Value="15,7.5"/>
+            <Setter Property="Margin" Value="1,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="tabBd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2.5" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="tabBd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="tabBd" Property="BorderBrush" Value="{DynamicResource AccentCyan}"/>
+                                <Setter TargetName="tabBd" Property="Background" Value="{DynamicResource BgAccentSubtle}"/>
+                                <Setter TargetName="tabBd" Property="BorderBrush" Value="{DynamicResource BorderAccentSubtle}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -396,21 +581,21 @@
             </Setter>
         </Style>
 
-        <!-- Enterprise DataGrid -->
+        <!-- Cyber-Glass Spacious DataGrid (44px row height, tabular mono friendly) -->
         <Style TargetType="DataGrid">
             <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="RowBackground" Value="{DynamicResource BgSurface}"/>
-            <Setter Property="AlternatingRowBackground" Value="{DynamicResource BgCanvas}"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="AlternatingRowBackground" Value="#06FFFFFF"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
             <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
             <Setter Property="AutoGenerateColumns" Value="False"/>
             <Setter Property="CanUserAddRows" Value="False"/>
             <Setter Property="CanUserDeleteRows" Value="False"/>
-            <Setter Property="RowHeight" Value="38"/>
+            <Setter Property="RowHeight" Value="44"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="SelectionMode" Value="Single"/>
             <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
@@ -438,7 +623,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="Padding" Value="12,11"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
         </Style>

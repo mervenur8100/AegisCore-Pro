@@ -150,10 +150,14 @@ public class SystemInspectorService(AuditLogService audit)
                         else { ageNote = $"Sürücü güncel ({dt:dd.MM.yyyy})"; }
                     }
 
+                    var provider = ReadRegStr(sub, "ProviderName", ExtractBrand(desc));
                     o.Gpus.Add(new HardwareComponentItem
                     {
-                        Category = "Ekran Kartı",
+                        Category = "Ekran Kartı (GPU)",
+                        Brand = provider,
                         Name = desc,
+                        TemperatureText = desc.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ? "Sensör Aktif" : "-",
+                        DriverVersionText = drvVer,
                         Details = $"Sürücü: {drvVer} | {ageNote}",
                         Status = "OK",
                         HealthPercent = gh
@@ -182,7 +186,10 @@ public class SystemInspectorService(AuditLogService audit)
                 o.Disks.Add(new HardwareComponentItem
                 {
                     Category = $"Depolama ({drive.Name.TrimEnd('\\')})",
+                    Brand = "Yerel Birim",
                     Name = $"{(string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Yerel Disk" : drive.VolumeLabel)} ({total:F0} GB)",
+                    TemperatureText = "-",
+                    DriverVersionText = drive.DriveFormat,
                     Details = $"Boş: {free:F1} GB / Toplam: {total:F1} GB ({drive.DriveFormat}) • Doluluk: %{usedPct}",
                     Status = usedPct >= 92 ? "Düşük Alan" : "Sağlıklı",
                     HealthPercent = usedPct >= 95 ? 78 : (usedPct >= 88 ? 88 : 98)
@@ -205,17 +212,27 @@ public class SystemInspectorService(AuditLogService audit)
                     if (string.IsNullOrWhiteSpace(desc)) continue;
                     if (o.AudioDevices.Any(a => a.Name.Equals(desc, StringComparison.OrdinalIgnoreCase))) continue;
 
+                    var audProv = ReadRegStr(sub, "ProviderName", ExtractBrand(desc));
+                    var audVer = ReadRegStr(sub, "DriverVersion");
                     o.AudioDevices.Add(new HardwareComponentItem
                     {
                         Category = "Ses Aygıtı",
+                        Brand = audProv,
                         Name = desc,
-                        Details = $"Sağlayıcı: {ReadRegStr(sub, "ProviderName")} | Sürücü: {ReadRegStr(sub, "DriverVersion")}",
+                        TemperatureText = "-",
+                        DriverVersionText = audVer,
+                        Details = $"Sağlayıcı: {audProv} | Sürücü: {audVer}",
                         Status = "OK",
                         HealthPercent = 100
                     });
                 }
             }
         }
+
+        // 6.6 Bluetooth, Camera & Printer Peripherals (Wide Hardware Coverage — instant Registry!)
+        ReadRegistryDeviceClass(@"SYSTEM\CurrentControlSet\Control\Class\{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}", "Bluetooth", o.NetworkAdapters);
+        ReadRegistryDeviceClass(@"SYSTEM\CurrentControlSet\Control\Class\{ca3e7ab9-b4c3-4ae6-8251-579ef933890f}", "Kamera", o.AudioDevices);
+        ReadRegistryDeviceClass(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e979-e325-11ce-bfc1-08002be10318}", "Yazıcı", o.AudioDevices);
 
         // 7. Network Adapters (NetworkInterface — instant!)
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
@@ -226,8 +243,11 @@ public class SystemInspectorService(AuditLogService audit)
 
             o.NetworkAdapters.Add(new HardwareComponentItem
             {
-                Category = "Ağ Bağdaştırıcısı",
+                Category = "Ağ (Wi-Fi / Ethernet)",
+                Brand = ExtractBrand(ni.Description),
                 Name = ni.Description,
+                TemperatureText = "-",
+                DriverVersionText = ni.Speed > 0 ? $"{ni.Speed / 1_000_000} Mbps" : "-",
                 Details = $"{ni.Name} | Hız: {(ni.Speed > 0 ? $"{ni.Speed / 1_000_000} Mbps" : "-")}",
                 Status = ni.OperationalStatus == OperationalStatus.Up ? "Bağlı" : "Pasif",
                 HealthPercent = 100
@@ -282,6 +302,7 @@ foreach ($pd in $physDisks) {
     if ($pd.HealthStatus -eq 'Unhealthy') { $dh -= 55; $notes += 'SMART: Sağlıksız' }
     elseif ($pd.HealthStatus -eq 'Warning') { $dh -= 25; $notes += 'SMART: Uyarı' }
     else { $notes += 'SMART: Sağlıklı' }
+    $tempStr = '-'
     try {
         $rel = $pd | Get-StorageReliabilityCounter
         if ($rel) {
@@ -290,13 +311,17 @@ foreach ($pd in $physDisks) {
                 $notes += ""Yıpranma: %$($rel.Wear)""
             }
             if ($rel.Temperature -ne $null -and $rel.Temperature -gt 0) {
-                $notes += ""Sıcaklık: $($rel.Temperature)°C""
+                $tempStr = ""$($rel.Temperature)°C""
+                $notes += ""Sıcaklık: $tempStr""
             }
         }
     } catch {}
     $disksOut += [ordered]@{
         Category = ""Depolama ($media)""
+        Brand = if ($pd.Manufacturer) { $pd.Manufacturer.Trim() } else { ($pd.FriendlyName -split ' ')[0] }
         Name = ""$($pd.FriendlyName) ($gb GB)""
+        TemperatureText = $tempStr
+        DriverVersionText = if ($pd.FirmwareVersion) { ""FW $($pd.FirmwareVersion)"" } else { $pd.BusType }
         Details = ""$($pd.BusType) | "" + ($notes -join ' • ')
         Status = if ($pd.HealthStatus) { $pd.HealthStatus } else { 'Healthy' }
         HealthPercent = [math]::Max(5, [math]::Min(100, $dh))
@@ -564,6 +589,52 @@ try {
         catch { return "Bilinmiyor"; }
     }
 
+    private static void ReadRegistryDeviceClass(string classKeyPath, string categoryLabel, List<HardwareComponentItem> target)
+    {
+        try
+        {
+            using var clsKey = Registry.LocalMachine.OpenSubKey(classKeyPath, writable: false);
+            if (clsKey == null) return;
+            foreach (var subName in clsKey.GetSubKeyNames())
+            {
+                if (subName.Length != 4 || !int.TryParse(subName, out _)) continue;
+                using var sub = clsKey.OpenSubKey(subName, writable: false);
+                if (sub == null) continue;
+                var desc = ReadRegStr(sub, "DriverDesc", "");
+                if (string.IsNullOrWhiteSpace(desc) || desc.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("Enumerator", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("Print to PDF", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("XPS Document", StringComparison.OrdinalIgnoreCase)) continue;
+                if (target.Any(x => x.Name.Equals(desc, StringComparison.OrdinalIgnoreCase))) continue;
+
+                var prov = ReadRegStr(sub, "ProviderName", ExtractBrand(desc));
+                var ver = ReadRegStr(sub, "DriverVersion");
+                target.Add(new HardwareComponentItem
+                {
+                    Category = categoryLabel,
+                    Brand = prov,
+                    Name = desc,
+                    TemperatureText = "-",
+                    DriverVersionText = ver,
+                    Details = $"Sağlayıcı: {prov} | Sürücü: {ver}",
+                    Status = "OK",
+                    HealthPercent = 100
+                });
+            }
+        }
+        catch { }
+    }
+
+    private static string ExtractBrand(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "-";
+        var n = name.Trim();
+        string[] known = ["NVIDIA", "Intel", "AMD", "Realtek", "MediaTek", "Qualcomm", "Killer", "Samsung", "Kingston", "WD", "Western Digital", "Crucial", "Micron", "Broadcom", "Logitech", "ASUS", "Monster", "Lenovo", "HP", "Dell", "MSI", "Microsoft"];
+        foreach (var b in known)
+            if (n.Contains(b, StringComparison.OrdinalIgnoreCase)) return b;
+        return n.Split(' ')[0];
+    }
+
     private static string ReadRegStr(RegistryKey key, string name, string fallback = "-")
     {
         var val = key.GetValue(name)?.ToString()?.Trim();
@@ -648,10 +719,14 @@ try {
         void AddObj(JsonElement item)
         {
             if (item.ValueKind != JsonValueKind.Object) return;
+            var name = GetStr(item, "Name");
             list.Add(new HardwareComponentItem
             {
                 Category = GetStr(item, "Category", ""),
-                Name = GetStr(item, "Name"),
+                Brand = GetStr(item, "Brand", ExtractBrand(name)),
+                Name = name,
+                TemperatureText = GetStr(item, "TemperatureText", "-"),
+                DriverVersionText = GetStr(item, "DriverVersionText", "-"),
                 Details = GetStr(item, "Details"),
                 Status = GetStr(item, "Status", "Tamam"),
                 HealthPercent = item.TryGetProperty("HealthPercent", out var hp) && hp.TryGetInt32(out var h) ? h : 100

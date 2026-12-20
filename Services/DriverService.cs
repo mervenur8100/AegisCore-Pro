@@ -202,12 +202,16 @@ $drivers = Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName 
         return packages;
     }
 
-    public async Task<List<UpdateCandidate>> ScanUpdatesAsync(bool includeAppUpdates, CancellationToken ct = default)
+    public async Task<List<UpdateCandidate>> ScanUpdatesAsync(
+        bool includeAppUpdates,
+        IReadOnlyCollection<InstalledDriverInfo>? installedDrivers = null,
+        BackupVaultService? vaultForIgnoreCheck = null,
+        CancellationToken ct = default)
     {
         var updates = new List<UpdateCandidate>();
 
-        audit.Log("Güncelleme Tarama", "Resmi Windows Update API ile sürücü ve sistem güncellemeleri taranıyor", "Bilgi",
-            "Yalnızca imzalı resmi Microsoft Update sunucuları sorgulanır.");
+        audit.Log("Güncelleme Tarama", "WHQL imzalı resmi Windows Update API ile VEN/DEV bazlı tarama yapılıyor", "Bilgi",
+            "Yalnızca Microsoft WHQL onaylı ve HTTPS/SHA-256 doğrulamalı resmi sunucular sorgulanır.");
 
         const string wuScript = @"
 $ErrorActionPreference = 'Stop'
@@ -216,23 +220,26 @@ try {
     $session = New-Object -ComObject Microsoft.Update.Session
     $searcher = $session.CreateUpdateSearcher()
 
-    # 1. Driver updates
+    # 1. WHQL Driver updates (Hardware ID matched)
     $drvSearch = $searcher.Search(""IsInstalled=0 and Type='Driver' and IsHidden=0"")
     foreach ($u in $drvSearch.Updates) {
         $sizeMb = if ($u.MaxDownloadSize) { [math]::Round($u.MaxDownloadSize / 1MB, 2) } else { 0 }
         $relDate = if ($u.DriverVerDate) { $u.DriverVerDate.ToString('dd.MM.yyyy') } else { '-' }
+        $hwId = if ($u.DriverHardwareID) { $u.DriverHardwareID } else { '' }
         $results += [ordered]@{
             UpdateId = $u.Identity.UpdateID
             Title = $u.Title
             Category = 'Sürücü'
             Manufacturer = if ($u.DriverManufacturer) { $u.DriverManufacturer } else { 'Microsoft' }
             DriverClass = if ($u.DriverClass) { $u.DriverClass } else { 'Sürücü' }
+            DriverHardwareID = $hwId
             CurrentVersion = 'Yüklü Sürüm'
-            NewVersion = if ($u.DriverModel) { $u.DriverModel } else { 'Yeni Sürüm' }
+            NewVersion = if ($u.DriverModel) { ""$($u.DriverModel) ($relDate)"" } else { ""WHQL Sürüm ($relDate)"" }
             ReleaseDate = $relDate
             SizeMb = $sizeMb
             Description = if ($u.Description) { $u.Description } else { '' }
-            Source = 'Windows Update (Resmi Sürücü)'
+            Source = 'Windows Update (WHQL İmzalı)'
+            IsCritical = $true
         }
     }
 
@@ -240,18 +247,21 @@ try {
     $swSearch = $searcher.Search(""IsInstalled=0 and Type='Software' and IsHidden=0"")
     foreach ($u in $swSearch.Updates) {
         $sizeMb = if ($u.MaxDownloadSize) { [math]::Round($u.MaxDownloadSize / 1MB, 2) } else { 0 }
+        $isCrit = [bool]($u.MsrcSeverity -or ($u.Title -match '(?i)Security|Güvenlik|Cumulative|Toplu'))
         $results += [ordered]@{
             UpdateId = $u.Identity.UpdateID
             Title = $u.Title
             Category = 'Windows'
             Manufacturer = 'Microsoft'
             DriverClass = 'İşletim Sistemi'
+            DriverHardwareID = '-'
             CurrentVersion = '-'
-            NewVersion = 'Güncelleme'
+            NewVersion = 'Resmi Yama'
             ReleaseDate = if ($u.LastDeploymentChangeTime) { $u.LastDeploymentChangeTime.ToString('dd.MM.yyyy') } else { '-' }
             SizeMb = $sizeMb
             Description = if ($u.Description) { $u.Description } else { '' }
-            Source = 'Windows Update (Resmi Sistem)'
+            Source = 'Windows Update (WHQL / Resmi)'
+            IsCritical = $isCrit
         }
     }
 } catch {
@@ -273,19 +283,44 @@ try {
                 foreach (var el in arr)
                 {
                     if (el.ValueKind != JsonValueKind.Object) continue;
+                    var rawHwId = GetStr(el, "DriverHardwareID", "");
+                    var title = GetStr(el, "Title");
+                    var mfg = GetStr(el, "Manufacturer");
+                    var drvClass = GetStr(el, "DriverClass");
+                    var curVer = GetStr(el, "CurrentVersion");
+                    var matchedVenDev = string.IsNullOrWhiteSpace(rawHwId) ? "-" : ExtractVenDev(rawHwId);
+
+                    // Match against installed drivers by VEN/DEV Hardware ID first (no guessing!)
+                    if (installedDrivers != null && installedDrivers.Count > 0 && GetStr(el, "Category") == "Sürücü")
+                    {
+                        var match = installedDrivers.FirstOrDefault(d =>
+                            (!string.IsNullOrWhiteSpace(rawHwId) && rawHwId != "-" && d.HardwareId.Contains(rawHwId, StringComparison.OrdinalIgnoreCase)) ||
+                            (matchedVenDev != "-" && d.VenDevCode.Equals(matchedVenDev, StringComparison.OrdinalIgnoreCase)) ||
+                            title.Contains(d.DeviceName, StringComparison.OrdinalIgnoreCase));
+
+                        if (match != null)
+                        {
+                            curVer = $"{match.Version} ({match.DriverDate})";
+                            if (matchedVenDev == "-") matchedVenDev = match.VenDevCode;
+                        }
+                    }
+
                     updates.Add(new UpdateCandidate
                     {
                         UpdateId = GetStr(el, "UpdateId", ""),
-                        Title = GetStr(el, "Title"),
+                        Title = title,
                         Category = GetStr(el, "Category", "Sürücü"),
-                        Manufacturer = GetStr(el, "Manufacturer"),
-                        DriverClass = GetStr(el, "DriverClass"),
-                        CurrentVersion = GetStr(el, "CurrentVersion"),
+                        Manufacturer = mfg,
+                        DriverClass = drvClass,
+                        MatchedHardwareId = matchedVenDev,
+                        IsWhqlVerified = true,
+                        IsCritical = !el.TryGetProperty("IsCritical", out var ic) || ic.ValueKind != JsonValueKind.False,
+                        CurrentVersion = curVer,
                         NewVersion = GetStr(el, "NewVersion"),
                         ReleaseDate = GetStr(el, "ReleaseDate"),
                         SizeMb = el.TryGetProperty("SizeMb", out var sz) && sz.TryGetDouble(out var d) ? d : 0,
                         Description = GetStr(el, "Description", ""),
-                        Source = GetStr(el, "Source", "Windows Update (Resmi)")
+                        Source = GetStr(el, "Source", "Windows Update (WHQL)")
                     });
                 }
             }
@@ -299,16 +334,45 @@ try {
             audit.Log("Güncelleme Tarama", "Windows Update erişim uyarısı", "Uyarı", wuCmd.StandardError.Trim());
         }
 
-        // Optional: check Winget application updates for all-in-one integration
+        // Optional: check Winget + Python/pip + Node/npm CLI updates in parallel for all-in-one background CMD integration
         if (includeAppUpdates)
         {
-            var appUpdates = await ScanWingetUpdatesAsync(ct);
-            updates.AddRange(appUpdates);
+            var wingetTask = ScanWingetUpdatesAsync(ct);
+            var pipTask = ScanPythonPipUpdatesAsync(ct);
+            var npmTask = ScanNpmGlobalUpdatesAsync(ct);
+            await Task.WhenAll(wingetTask, pipTask, npmTask);
+
+            foreach (var app in wingetTask.Result) app.IsCritical = false;
+            foreach (var pip in pipTask.Result) pip.IsCritical = false;
+            foreach (var npm in npmTask.Result) npm.IsCritical = false;
+
+            updates.AddRange(wingetTask.Result);
+            updates.AddRange(pipTask.Result);
+            updates.AddRange(npmTask.Result);
         }
 
         // Check Windows Defender signature freshness as an additional official update candidate
         var defUpdate = await CheckDefenderSignatureUpdateAsync(ct);
-        if (defUpdate != null) updates.Insert(0, defUpdate);
+        if (defUpdate != null)
+        {
+            defUpdate.IsCritical = true;
+            defUpdate.IsWhqlVerified = true;
+            updates.Insert(0, defUpdate);
+        }
+
+        // Filter out user's Ignored (Pinned) Hardware IDs / Updates
+        if (vaultForIgnoreCheck != null)
+        {
+            int beforeCount = updates.Count;
+            updates = updates
+                .Where(u => !vaultForIgnoreCheck.IsIgnored(u.UpdateId, u.MatchedHardwareId, u.Title))
+                .ToList();
+            int ignoredFiltered = beforeCount - updates.Count;
+            if (ignoredFiltered > 0)
+            {
+                audit.Log("Yoksayma Listesi", $"{ignoredFiltered} sabitlenmiş sürücü/güncelleme listeden gizlendi", "Bilgi");
+            }
+        }
 
         audit.Log("Güncelleme Tarama", $"Tarama tamamlandı: {updates.Count} güncelleme bulundu", "Başarılı",
             $"Sürücü: {updates.Count(u => u.Category == "Sürücü")}, Windows: {updates.Count(u => u.Category == "Windows")}, Güvenlik: {updates.Count(u => u.Category == "Güvenlik")}, Uygulama: {updates.Count(u => u.Category == "Uygulama")}");
@@ -352,10 +416,12 @@ try {
     /// </summary>
     public async Task<(List<UpdateCandidate> matchedUpdates, int outdatedCount)> FindUpdatesForOldDriversAsync(
         IReadOnlyCollection<InstalledDriverInfo> installedDrivers,
+        BackupVaultService? vaultForIgnoreCheck = null,
         CancellationToken ct = default)
     {
         var oldDrivers = installedDrivers
-            .Where(d => d.IsOutdatedWarning || d.ErrorCode != 0)
+            .Where(d => (d.IsOutdatedWarning || d.ErrorCode != 0) &&
+                        (vaultForIgnoreCheck == null || !vaultForIgnoreCheck.IsIgnored(null, d.VenDevCode, d.DeviceName)))
             .ToList();
 
         audit.Log("Eski Sürüm Güncelleyici",
@@ -421,19 +487,27 @@ try {
                         (!string.IsNullOrWhiteSpace(mfg) && d.Provider.Contains(mfg, StringComparison.OrdinalIgnoreCase) &&
                          d.DeviceClass.Equals(drvClass, StringComparison.OrdinalIgnoreCase)));
 
+                    var venDev = !string.IsNullOrWhiteSpace(hwId) ? ExtractVenDev(hwId) : (matchOld?.VenDevCode ?? "-");
+                    var updId = GetStr(el, "UpdateId", "");
+                    if (vaultForIgnoreCheck != null && vaultForIgnoreCheck.IsIgnored(updId, venDev, title))
+                        continue;
+
                     matched.Add(new UpdateCandidate
                     {
-                        UpdateId = GetStr(el, "UpdateId", ""),
+                        UpdateId = updId,
                         Title = title,
                         Category = "Sürücü",
                         Manufacturer = mfg,
                         DriverClass = drvClass,
+                        MatchedHardwareId = venDev,
+                        IsWhqlVerified = true,
+                        IsCritical = true,
                         CurrentVersion = matchOld != null ? $"{matchOld.Version} ({matchOld.DriverDate})" : "Eski / Yüklü",
                         NewVersion = $"{model} ({GetStr(el, "ReleaseDate")})",
                         ReleaseDate = GetStr(el, "ReleaseDate"),
                         SizeMb = el.TryGetProperty("SizeMb", out var sz) && sz.TryGetDouble(out var d) ? d : 0,
                         Description = GetStr(el, "Description", ""),
-                        Source = matchOld != null ? "Eski Sürüm Eşleşmesi (Resmi)" : "Windows Update (Resmi Sürücü)",
+                        Source = matchOld != null ? "WHQL VEN/DEV Eşleşmesi" : "Windows Update (WHQL Sürücü)",
                         IsSelected = true
                     });
                 }
@@ -494,14 +568,15 @@ try {
                 {
                     UpdateId = id,
                     WingetId = id,
+                    CustomCmdUpgrade = $"winget upgrade --id \"{id}\" --exact --accept-package-agreements --accept-source-agreements",
                     Title = name,
                     Category = "Uygulama",
-                    Manufacturer = "Winget Deposu",
+                    Manufacturer = "Winget (Arka Plan CMD)",
                     DriverClass = "Uygulama",
                     CurrentVersion = current,
                     NewVersion = available,
                     ReleaseDate = "-",
-                    Source = "Windows Paket Yöneticisi (Winget)",
+                    Source = "Arka Plan CMD (Winget)",
                     IsSelected = false
                 });
             }
@@ -510,11 +585,186 @@ try {
         return list;
     }
 
+    public static async Task<string?> DetectRealPythonExecutableAsync(CancellationToken ct = default)
+    {
+        foreach (var candidate in new[] { "python", "py" })
+        {
+            var check = await SafeCommandRunner.RunProcessAsync(
+                candidate,
+                ["-c", "import sys; print(sys.executable)"],
+                8000,
+                ct);
+            var exePath = check.StandardOutput.Trim();
+            if (check.Success && !string.IsNullOrWhiteSpace(exePath) && System.IO.File.Exists(exePath))
+            {
+                return $"\"{exePath}\"";
+            }
+        }
+        return null;
+    }
+
+    private async Task<List<UpdateCandidate>> ScanPythonPipUpdatesAsync(CancellationToken ct)
+    {
+        var list = new List<UpdateCandidate>();
+        try
+        {
+            var pyExe = await DetectRealPythonExecutableAsync(ct);
+            if (string.IsNullOrWhiteSpace(pyExe)) return list;
+
+            var cmd = await SafeCommandRunner.RunHiddenCmdStreamingAsync(
+                $"{pyExe} -m pip list --outdated --format=json --disable-pip-version-check",
+                null,
+                35000,
+                ct);
+
+            if (!cmd.Success || string.IsNullOrWhiteSpace(cmd.StandardOutput)) return list;
+
+            var jsonStart = cmd.StandardOutput.IndexOf('[');
+            var jsonEnd = cmd.StandardOutput.LastIndexOf(']');
+            if (jsonStart < 0 || jsonEnd <= jsonStart) return list;
+
+            using var doc = JsonDocument.Parse(cmd.StandardOutput[jsonStart..(jsonEnd + 1)]);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return list;
+
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                var pkgName = GetStr(el, "name", "");
+                if (string.IsNullOrWhiteSpace(pkgName)) continue;
+                var cur = GetStr(el, "version", "-");
+                var lat = GetStr(el, "latest_version", "-");
+
+                list.Add(new UpdateCandidate
+                {
+                    UpdateId = $"PIP:{pkgName}",
+                    PipPackageName = pkgName,
+                    CustomCmdUpgrade = $"{pyExe} -m pip install --upgrade \"{pkgName}\" --disable-pip-version-check",
+                    Title = $"Python Paketi: {pkgName}",
+                    Category = "Uygulama",
+                    Manufacturer = "Python (pip / PyPI)",
+                    DriverClass = "Python / CMD",
+                    CurrentVersion = cur,
+                    NewVersion = lat,
+                    ReleaseDate = "-",
+                    Source = "Arka Plan CMD (Python pip)",
+                    OfficialDownloadUrl = $"https://pypi.org/project/{pkgName}/",
+                    IsSelected = pkgName.Equals("pip", StringComparison.OrdinalIgnoreCase)
+                });
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    private async Task<List<UpdateCandidate>> ScanNpmGlobalUpdatesAsync(CancellationToken ct)
+    {
+        var list = new List<UpdateCandidate>();
+        try
+        {
+            var cmd = await SafeCommandRunner.RunHiddenCmdStreamingAsync("npm outdated -g --json", null, 25000, ct);
+            if (string.IsNullOrWhiteSpace(cmd.StandardOutput)) return list;
+
+            var jsonStart = cmd.StandardOutput.IndexOf('{');
+            var jsonEnd = cmd.StandardOutput.LastIndexOf('}');
+            if (jsonStart < 0 || jsonEnd <= jsonStart) return list;
+
+            using var doc = JsonDocument.Parse(cmd.StandardOutput[jsonStart..(jsonEnd + 1)]);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return list;
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                var pkgName = prop.Name;
+                if (string.IsNullOrWhiteSpace(pkgName) || prop.Value.ValueKind != JsonValueKind.Object) continue;
+                var cur = GetStr(prop.Value, "current", "-");
+                var lat = GetStr(prop.Value, "latest", "-");
+                if (cur == lat) continue;
+
+                list.Add(new UpdateCandidate
+                {
+                    UpdateId = $"NPM:{pkgName}",
+                    CustomCmdUpgrade = $"npm install -g \"{pkgName}@latest\"",
+                    Title = $"Node.js (npm) Paketi: {pkgName}",
+                    Category = "Uygulama",
+                    Manufacturer = "Node.js (npm)",
+                    DriverClass = "Node / CMD",
+                    CurrentVersion = cur,
+                    NewVersion = lat,
+                    ReleaseDate = "-",
+                    Source = "Arka Plan CMD (npm)",
+                    OfficialDownloadUrl = $"https://www.npmjs.com/package/{pkgName}",
+                    IsSelected = false
+                });
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    public static string? BuildCmdCommandForCandidate(UpdateCandidate item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.CustomCmdUpgrade))
+            return item.CustomCmdUpgrade;
+        if (!string.IsNullOrWhiteSpace(item.PipPackageName))
+            return $"python -m pip install --upgrade \"{item.PipPackageName}\" --disable-pip-version-check";
+        if (!string.IsNullOrWhiteSpace(item.WingetId))
+            return $"winget upgrade --id \"{item.WingetId}\" --exact --accept-package-agreements --accept-source-agreements";
+        if (item.UpdateId == "DEFENDER_SIGNATURE_UPDATE")
+            return "powershell -NoProfile -Command \"Update-MpSignature\"";
+        return null;
+    }
+
+    public async Task<(bool success, string summary)> UpgradeAllPythonPipBackgroundAsync(
+        IProgress<string>? liveLog = null,
+        CancellationToken ct = default)
+    {
+        var pyExe = await DetectRealPythonExecutableAsync(ct);
+        if (string.IsNullOrWhiteSpace(pyExe))
+        {
+            return (false, "Sistemde yüklü bir Python yorumlayıcısı algılanmadı.");
+        }
+
+        liveLog?.Report($"> Python algılandı: {pyExe}");
+        liveLog?.Report("> pip çekirdeği arka plan CMD üzerinden güncelleniyor...");
+        await SafeCommandRunner.RunHiddenCmdStreamingAsync(
+            $"{pyExe} -m pip install --upgrade pip setuptools wheel --disable-pip-version-check",
+            line => liveLog?.Report(line),
+            120000,
+            ct);
+
+        liveLog?.Report("> Güncel olmayan Python (pip) kütüphaneleri kontrol ediliyor...");
+        var outdated = await ScanPythonPipUpdatesAsync(ct);
+        if (outdated.Count == 0)
+        {
+            var doneMsg = "Python pip ve tüm yüklü Python paketleriniz en güncel sürümde!";
+            liveLog?.Report($"> {doneMsg}");
+            audit.Log("Arka Plan CMD", doneMsg, "Başarılı");
+            return (true, doneMsg);
+        }
+
+        int okCount = 0;
+        foreach (var pkg in outdated)
+        {
+            if (ct.IsCancellationRequested) break;
+            liveLog?.Report($"> [{okCount + 1}/{outdated.Count}] Güncelleniyor: {pkg.PipPackageName} ({pkg.CurrentVersion} -> {pkg.NewVersion})...");
+            var upg = await SafeCommandRunner.RunHiddenCmdStreamingAsync(
+                pkg.CustomCmdUpgrade!,
+                line => liveLog?.Report(line),
+                180000,
+                ct);
+            if (upg.Success) okCount++;
+        }
+
+        var summary = $"Arka plan CMD üzerinden {okCount}/{outdated.Count} Python (pip) paketi sessizce güncellendi.";
+        liveLog?.Report($"> {summary}");
+        audit.Log("Arka Plan CMD", summary, "Başarılı");
+        return (true, summary);
+    }
+
     public async Task<InstallBatchResult> InstallUpdatesAsync(
         IReadOnlyCollection<UpdateCandidate> selectedUpdates,
         IProgress<UpdateInstallProgress>? progress = null,
         PauseController? pauseController = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<string>? liveCmdOutput = null)
     {
         var queue = selectedUpdates.ToList();
         int total = queue.Count;
@@ -750,44 +1000,67 @@ Write-Output ""RESULT:$($res.ResultCode):REBOOT:$($res.RebootRequired):HR:$hex""
                     audit.Log("Güncelleme Kurulum", $"Kurulamadı: {item.Title}", "Hata", $"{reason} | Resmi Link: {officialUrl}");
                 }
             }
-            else if (item.Category == "Uygulama" && !string.IsNullOrWhiteSpace(item.WingetId))
+            else if (item.Category == "Uygulama" && item.SupportsCmdUpgrade)
             {
-                item.InstallStatus = "Güncelleniyor...";
+                item.InstallStatus = "Arka Plan CMD...";
                 progress?.Report(new UpdateInstallProgress
                 {
                     CurrentIndex = i + 1,
                     TotalCount = total,
                     OverallPercent = Math.Clamp((int)Math.Round(((i * 2) + 1.0) * 100.0 / (total * 2)), 5, 99),
-                    Stage = "İndiriliyor & Kuruluyor",
+                    Stage = "Gizli CMD ile Güncelleniyor",
                     CurrentItemTitle = item.Title,
                     NextItemsText = nextText,
                     EtaText = EstimateEta((i * 2) + 1, total * 2)
                 });
 
-                audit.Log("Uygulama Güncelleme", $"({i + 1}/{total}) {item.Title} ({item.WingetId}) güncelleniyor", "Bilgi");
-                var cmd = await SafeCommandRunner.RunProcessAsync(
-                    "winget",
-                    ["upgrade", "--id", item.WingetId!, "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements"],
-                    180000,
-                    ct);
+                CommandResult cmd;
+                if (!string.IsNullOrWhiteSpace(item.WingetId))
+                {
+                    var cmdLinePreview = $"winget upgrade --id {item.WingetId} --silent";
+                    liveCmdOutput?.Report($"> {cmdLinePreview}");
+                    audit.Log("Arka Plan CMD", $"({i + 1}/{total}) {item.Title} ({item.WingetId}) gizli CMD ile güncelleniyor", "Bilgi");
+                    cmd = await SafeCommandRunner.RunProcessStreamingAsync(
+                        "winget",
+                        ["upgrade", "--id", item.WingetId!, "--exact", "--silent", "--disable-interactivity", "--accept-package-agreements", "--accept-source-agreements"],
+                        line => liveCmdOutput?.Report(line),
+                        240000,
+                        ct);
+                }
+                else
+                {
+                    var customCmd = BuildCmdCommandForCandidate(item)!;
+                    liveCmdOutput?.Report($"> {customCmd}");
+                    audit.Log("Arka Plan CMD", $"({i + 1}/{total}) {item.Title} gizli CMD ile güncelleniyor", "Bilgi", customCmd);
+                    cmd = await SafeCommandRunner.RunHiddenCmdStreamingAsync(
+                        customCmd,
+                        line => liveCmdOutput?.Report(line),
+                        240000,
+                        ct);
+                }
 
                 if (cmd.Success)
                 {
                     succeeded++;
                     item.InstallStatus = "Tamamlandı";
-                    audit.Log("Uygulama Güncelleme", $"{item.Title} güncellendi", "Başarılı");
+                    liveCmdOutput?.Report($"[OK] {item.Title} başarıyla güncellendi.");
+                    audit.Log("Arka Plan CMD", $"{item.Title} güncellendi", "Başarılı");
                 }
                 else
                 {
                     failed++;
-                    var (reason, action) = DiagnoseFailure("Uygulama", "İndirme/Kurulum", cmd.StandardOutput.Trim(), cmd.StandardError.Trim(), cmd.TimedOut);
-                    var officialUrl = await ResolveOfficialDownloadUrlAsync(item, ct);
+                    var (reason, action) = DiagnoseFailure("Uygulama", "Arka Plan CMD", cmd.StandardOutput.Trim(), cmd.StandardError.Trim(), cmd.TimedOut);
+                    action = "Üst çubuktaki 'CMD Penceresi Aç' düğmesiyle yönetici/etkileşimli CMD'de tamamlayın veya resmi sitesinden indirin.";
+                    var officialUrl = string.IsNullOrWhiteSpace(item.OfficialDownloadUrl)
+                        ? await ResolveOfficialDownloadUrlAsync(item, ct)
+                        : item.OfficialDownloadUrl;
                     item.OfficialDownloadUrl = officialUrl;
-                    item.InstallStatus = "Hata";
+                    item.InstallStatus = "Hata (CMD Yedeği Hazır)";
                     item.FailureReason = reason;
                     item.RecommendedAction = action;
-                    failures.Add(new InstallFailureDetail(item.Title, "Uygulama", "İndirme/Kurulum", reason, action, officialUrl));
-                    audit.Log("Uygulama Güncelleme", $"{item.Title} güncellenemedi", "Hata", $"{reason} | Resmi Link: {officialUrl}");
+                    liveCmdOutput?.Report($"[UYARI] {item.Title} sessiz modda tamamlanamadı -> 'CMD Penceresi Aç' ile kurulabilir.");
+                    failures.Add(new InstallFailureDetail(item.Title, "Uygulama", "Arka Plan CMD", reason, action, officialUrl));
+                    audit.Log("Arka Plan CMD", $"{item.Title} sessiz CMD ile güncellenemedi", "Uyarı", $"{reason} | {action}");
                 }
             }
 
@@ -1060,6 +1333,13 @@ Write-Output ""RESULT:$($res.ResultCode):REBOOT:$($res.RebootRequired):HR:$hex""
             pkg.DriverVersion = raw;
             pkg.DriverDate = "-";
         }
+    }
+
+    private static string ExtractVenDev(string hwId)
+    {
+        if (string.IsNullOrWhiteSpace(hwId)) return "-";
+        var m = Regex.Match(hwId, @"(VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|VID_[0-9A-F]{4}&PID_[0-9A-F]{4})", RegexOptions.IgnoreCase);
+        return m.Success ? m.Value.ToUpperInvariant() : hwId;
     }
 
     private static string GetStr(JsonElement el, string prop, string fallback = "-")

@@ -19,6 +19,8 @@ public class ProcessUsageItem
     public string CpuText => $"%{CpuPercent:F1}";
     public string RamText => RamMb >= 1024 ? $"{RamMb / 1024.0:F2} GB" : $"{RamMb:F0} MB";
     public string IoText => IoKbps >= 1024 ? $"{IoKbps / 1024.0:F2} MB/s" : $"{IoKbps:F0} KB/s";
+    public double CpuHeatPercent => Math.Clamp(CpuPercent * 1.8, 0, 100);
+    public double RamHeatPercent => Math.Clamp(RamMb / 16.0, 2, 100);
 }
 
 public record BloatCleanResult(int ClosedCount, List<string> ClosedNames, double FreedMb, string Message);
