@@ -9,9 +9,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>AegisCore</AssemblyName>
     <RootNamespace>DriverGuard</RootNamespace>
-    <ApplicationTitle>AegisCore Pro v7.0 — Sistem, Sürücü &amp; Sızma Kalkanı</ApplicationTitle>
+    <ApplicationTitle>AegisCore Pro v4.5.0 — Sistem, Sürücü &amp; Sızma Kalkanı</ApplicationTitle>
     <ApplicationIcon>Assets\aegiscore.ico</ApplicationIcon>
-    <Version>7.0.0</Version>
+    <Version>4.5.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

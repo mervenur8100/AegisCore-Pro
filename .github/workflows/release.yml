@@ -17,6 +17,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Remove accidental v7.0.0 release if present
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release delete v7.0.0 --cleanup-tag --yes 2>$null
+          exit 0
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:

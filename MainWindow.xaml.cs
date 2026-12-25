@@ -412,7 +412,7 @@ public partial class MainWindow : Window
         {
             Icon = trayIco,
             Visible = true,
-            Text = "AegisCore Pro v7.0 — Sistem, Sürücü & Sızma Kalkanı"
+            Text = "AegisCore Pro v4.5.0 — Sistem, Sürücü & Sızma Kalkanı"
         };
 
         var menu = new Forms.ContextMenuStrip();
@@ -460,7 +460,7 @@ public partial class MainWindow : Window
             Hide();
             _trayIcon?.ShowBalloonTip(
                 3000,
-                "AegisCore Pro v7.0 Arka Planda Koruyor",
+                "AegisCore Pro v4.5.0 Arka Planda Koruyor",
                 "WHQL sürücü güncellemeleri ve sızma kalkanı düzenli olarak izlenmeye devam edecek.",
                 Forms.ToolTipIcon.Info);
             return;
@@ -1588,7 +1588,7 @@ public partial class MainWindow : Window
         var o = _currentOverview;
         var sb = new StringBuilder();
         sb.AppendLine("============================================================");
-        sb.AppendLine($"  AegisCore Pro v7.0 — Sistem & Sürücü Raporu ({DateTime.Now:dd.MM.yyyy HH:mm})");
+        sb.AppendLine($"  AegisCore Pro v4.5.0 — Sistem & Sürücü Raporu ({DateTime.Now:dd.MM.yyyy HH:mm})");
         sb.AppendLine("============================================================");
         sb.AppendLine($"Bilgisayar   : {o.Manufacturer} {o.Model} ({o.ComputerName})");
         sb.AppendLine($"Seri No      : {o.SerialNumber}");

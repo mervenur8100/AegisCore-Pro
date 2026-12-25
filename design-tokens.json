@@ -1,8 +1,8 @@
 {
   "meta": {
-    "project": "AegisCore Pro v7.0 — Sistem, Sürücü & Sızma Kalkanı",
+    "project": "AegisCore Pro v4.5.0 — Sistem, Sürücü & Sızma Kalkanı",
     "aesthetic": "Cyber-Glass Luxury Desktop OS",
-    "version": "7.0.0",
+    "version": "4.5.0",
     "typography": {
       "uiFont": "'Plus Jakarta Sans', 'Segoe UI Variable', 'Inter', system-ui, sans-serif",
       "monoFont": "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
