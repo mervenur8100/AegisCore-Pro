@@ -1,0 +1,149 @@
+{
+  "designSystem": "AegisCore-Pro Light Theme System",
+  "version": "1.0.0",
+  "principles": {
+    "proportion": "60-30-10",
+    "accessibility": "WCAG 2.1 AA",
+    "semanticStatus": {
+      "success": "#10B981",
+      "successBg": "#ECFDF5",
+      "warning": "#D97706",
+      "warningBg": "#FFFBEB",
+      "danger": "#DC2626",
+      "dangerBg": "#FEF2F2"
+    }
+  },
+  "defaultThemeId": "nordic-cobalt",
+  "categories": [
+    {
+      "id": "monochromatic-blue",
+      "board": "01/10",
+      "title": "Monokromatik Mavi Harmonileri",
+      "description": "Tek renk tonları ile yüksek hiyerarşi ve kurumsal güven",
+      "themes": [
+        { "id": "nordic-cobalt", "name": "Nordic Cobalt", "bgBase": "#F7FAFC", "bgSurface": "#E6EEF6", "cardBg": "#FFFFFF", "accentPrimary": "#1D4ED8", "accentHover": "#1E40AF", "accentBadge": "#3B82F6", "textPrimary": "#0F172A", "textSecondary": "#475569", "border": "#CBD5E1" },
+        { "id": "arctic-steel", "name": "Arctic Steel", "bgBase": "#F9FBFE", "bgSurface": "#E8F0FA", "cardBg": "#FFFFFF", "accentPrimary": "#2563EB", "accentHover": "#1D4ED8", "accentBadge": "#60A5FA", "textPrimary": "#111827", "textSecondary": "#4B5563", "border": "#D1DEEE" },
+        { "id": "glacier-slate", "name": "Glacier Slate", "bgBase": "#F5F9FB", "bgSurface": "#E1ECF2", "cardBg": "#FFFFFF", "accentPrimary": "#0369A1", "accentHover": "#075985", "accentBadge": "#0284C7", "textPrimary": "#0F2537", "textSecondary": "#476072", "border": "#C9DCE6" },
+        { "id": "soft-sapphire", "name": "Soft Sapphire", "bgBase": "#F8F9FD", "bgSurface": "#E8EBF7", "cardBg": "#FFFFFF", "accentPrimary": "#3730A3", "accentHover": "#312E81", "accentBadge": "#4F46E5", "textPrimary": "#1E1B4B", "textSecondary": "#52527A", "border": "#D2D7EE" },
+        { "id": "mist-marine", "name": "Mist Marine", "bgBase": "#F4F7FA", "bgSurface": "#E0E7EF", "cardBg": "#FFFFFF", "accentPrimary": "#1E3A8A", "accentHover": "#172554", "accentBadge": "#3B5998", "textPrimary": "#0F1E3A", "textSecondary": "#4B5C78", "border": "#C7D3E2" }
+      ]
+    },
+    {
+      "id": "monochromatic-green",
+      "board": "02/10",
+      "title": "Monokromatik Yeşil & Sistem Sağlığı",
+      "description": "Güvenlik ve donanım sağlığı odaklı sakin yeşil tonları",
+      "themes": [
+        { "id": "cyber-emerald", "name": "Cyber Emerald", "bgBase": "#F3F9F6", "bgSurface": "#DDEFE4", "cardBg": "#FFFFFF", "accentPrimary": "#059669", "accentHover": "#047857", "accentBadge": "#10B981", "textPrimary": "#0F291E", "textSecondary": "#3D5A4C", "border": "#C5E2D1" },
+        { "id": "eucalyptus-mist", "name": "Eucalyptus Mist", "bgBase": "#F7F9F6", "bgSurface": "#DCE6DD", "cardBg": "#FFFFFF", "accentPrimary": "#0F6B42", "accentHover": "#0B5333", "accentBadge": "#2D8A61", "textPrimary": "#152A1C", "textSecondary": "#465C4D", "border": "#C7D6C9" },
+        { "id": "nordic-pine", "name": "Nordic Pine", "bgBase": "#F2F6F4", "bgSurface": "#D1DFD8", "cardBg": "#FFFFFF", "accentPrimary": "#0D5C3A", "accentHover": "#09442B", "accentBadge": "#1F7A53", "textPrimary": "#091F14", "textSecondary": "#3B5246", "border": "#BCCFC5" },
+        { "id": "soft-botanical", "name": "Soft Botanical", "bgBase": "#F6FAF4", "bgSurface": "#E2EDDA", "cardBg": "#FFFFFF", "accentPrimary": "#107C41", "accentHover": "#0C6032", "accentBadge": "#2E965C", "textPrimary": "#112817", "textSecondary": "#445E4A", "border": "#CCE0BE" },
+        { "id": "jade-veil", "name": "Jade Veil", "bgBase": "#F1FAF6", "bgSurface": "#D0EBE0", "cardBg": "#FFFFFF", "accentPrimary": "#0B7A5F", "accentHover": "#085F4A", "accentBadge": "#149979", "textPrimary": "#07231B", "textSecondary": "#3A5A50", "border": "#B8DCD0" }
+      ]
+    },
+    {
+      "id": "analogous-cool",
+      "board": "03/10",
+      "title": "Analog Serin Harmoniler",
+      "description": "Renk çemberinde komşu serin tonlarla dengeli ve modern geçişler",
+      "themes": [
+        { "id": "ocean-teal", "name": "Ocean & Teal", "bgBase": "#F6FAFC", "bgSurface": "#E3EFF5", "cardBg": "#FFFFFF", "accentPrimary": "#0284C7", "accentHover": "#0369A1", "accentBadge": "#0D9488", "textPrimary": "#0F293A", "textSecondary": "#476477", "border": "#CBE0EC" },
+        { "id": "cobalt-indigo", "name": "Cobalt & Indigo", "bgBase": "#F8F9FE", "bgSurface": "#E7EBFA", "cardBg": "#FFFFFF", "accentPrimary": "#2563EB", "accentHover": "#1D4ED8", "accentBadge": "#4F46E5", "textPrimary": "#161E3C", "textSecondary": "#4B567D", "border": "#CFD7F2" },
+        { "id": "seafoam-sky", "name": "Seafoam & Sky", "bgBase": "#F5FBFA", "bgSurface": "#DDF0EC", "cardBg": "#FFFFFF", "accentPrimary": "#0284C7", "accentHover": "#0369A1", "accentBadge": "#14B8A6", "textPrimary": "#0E2A2F", "textSecondary": "#43646A", "border": "#C3E2DC" },
+        { "id": "slate-cyan", "name": "Slate & Cyan", "bgBase": "#F5F8FA", "bgSurface": "#E3E9EE", "cardBg": "#FFFFFF", "accentPrimary": "#0E7490", "accentHover": "#155E75", "accentBadge": "#334155", "textPrimary": "#1E293B", "textSecondary": "#526071", "border": "#CBD5E1" },
+        { "id": "twilight-periwinkle", "name": "Twilight Periwinkle", "bgBase": "#F9F9FE", "bgSurface": "#E6E8F8", "cardBg": "#FFFFFF", "accentPrimary": "#3B379B", "accentHover": "#2E2B7D", "accentBadge": "#4F75E8", "textPrimary": "#1C1B3A", "textSecondary": "#54537A", "border": "#D1D5F0" }
+      ]
+    },
+    {
+      "id": "analogous-warm",
+      "board": "04/10",
+      "title": "Analog Sıcak & Minimal Harmoniler",
+      "description": "Sıcak, davetkar, kaşmir ve fildişi bazlı zamansız arayüzler",
+      "themes": [
+        { "id": "silk-pearl-amber", "name": "Silk Pearl & Amber", "bgBase": "#FDFBF7", "bgSurface": "#EFE9DC", "cardBg": "#FFFFFF", "accentPrimary": "#B46924", "accentHover": "#925219", "accentBadge": "#C27D38", "textPrimary": "#2A2118", "textSecondary": "#635648", "border": "#DFD6C5" },
+        { "id": "warm-cashmere", "name": "Warm Cashmere", "bgBase": "#F9F5EE", "bgSurface": "#EBDEC1", "cardBg": "#FFFDF9", "accentPrimary": "#4A3E3D", "accentHover": "#352C2B", "accentBadge": "#7D6B5D", "textPrimary": "#261F1E", "textSecondary": "#5E534F", "border": "#DCD0B8" },
+        { "id": "ivory-ochre", "name": "Ivory & Ochre", "bgBase": "#FAF7F0", "bgSurface": "#EBE2D8", "cardBg": "#FFFFFF", "accentPrimary": "#9E6520", "accentHover": "#7F5017", "accentBadge": "#B4782C", "textPrimary": "#29221A", "textSecondary": "#61574B", "border": "#DDD2C6" },
+        { "id": "linen-terracotta", "name": "Linen & Terracotta", "bgBase": "#FAF8F0", "bgSurface": "#EBDEC3", "cardBg": "#FFFDF9", "accentPrimary": "#845338", "accentHover": "#69402A", "accentBadge": "#A66343", "textPrimary": "#2B1E18", "textSecondary": "#64534A", "border": "#DECDB0" },
+        { "id": "oatmeal-bronze", "name": "Oatmeal & Bronze", "bgBase": "#F6F3EC", "bgSurface": "#DDDBC5", "cardBg": "#FCFBF8", "accentPrimary": "#784E29", "accentHover": "#5D3B1E", "accentBadge": "#96663B", "textPrimary": "#261D15", "textSecondary": "#5C5248", "border": "#CECBB4" }
+      ]
+    },
+    {
+      "id": "split-complementary",
+      "board": "05/10",
+      "title": "Bölünmüş Tamamlayıcı Harmoniler",
+      "description": "Güvenli zıtlıklarla yüksek dikkat odağı ve rozet ayrımı",
+      "themes": [
+        { "id": "navy-warm-sand", "name": "Navy & Warm Sand", "bgBase": "#FFFFFF", "bgSurface": "#E6DAC4", "cardBg": "#FCFBF9", "accentPrimary": "#1E3A8A", "accentHover": "#172554", "accentBadge": "#D97706", "textPrimary": "#172038", "textSecondary": "#525866", "border": "#D8C9AE" },
+        { "id": "teal-soft-coral", "name": "Teal & Soft Coral", "bgBase": "#F8FAFC", "bgSurface": "#E2EEEC", "cardBg": "#FFFFFF", "accentPrimary": "#0D9488", "accentHover": "#0F766E", "accentBadge": "#F43F5E", "textPrimary": "#0F2928", "textSecondary": "#47605E", "border": "#CBE0DC" },
+        { "id": "indigo-muted-gold", "name": "Indigo & Muted Gold", "bgBase": "#FAF9F6", "bgSurface": "#EBE9F3", "cardBg": "#FFFFFF", "accentPrimary": "#4F46E5", "accentHover": "#4338CA", "accentBadge": "#D97706", "textPrimary": "#1E1B3A", "textSecondary": "#555270", "border": "#D6D3E6" },
+        { "id": "forest-clay", "name": "Forest & Clay", "bgBase": "#FBF9F4", "bgSurface": "#E8E5DC", "cardBg": "#FFFFFF", "accentPrimary": "#14532D", "accentHover": "#0F3F22", "accentBadge": "#C2410C", "textPrimary": "#18271E", "textSecondary": "#4D5B52", "border": "#D6D1C5" },
+        { "id": "slate-blue-apricot", "name": "Slate Blue & Apricot", "bgBase": "#F1F5F9", "bgSurface": "#E2E8F0", "cardBg": "#FFFFFF", "accentPrimary": "#2563EB", "accentHover": "#1D4ED8", "accentBadge": "#F97316", "textPrimary": "#0F172A", "textSecondary": "#475569", "border": "#CBD5E1" }
+      ]
+    },
+    {
+      "id": "neutral-shade",
+      "board": "06/10",
+      "title": "Nötr & Gölge Tonları",
+      "description": "Saf siyahsız, İsviçre ve Apple tasarım diline yakın ultra-minimal temalar",
+      "themes": [
+        { "id": "swiss-graphite", "name": "Swiss Graphite", "bgBase": "#F8F9FA", "bgSurface": "#E9ECEF", "cardBg": "#FFFFFF", "accentPrimary": "#2B303A", "accentHover": "#1C2027", "accentBadge": "#495057", "textPrimary": "#1A1D23", "textSecondary": "#5C6370", "border": "#D8DDE3" },
+        { "id": "warm-stone-ink", "name": "Warm Stone & Ink", "bgBase": "#F8F6F2", "bgSurface": "#E7E2D8", "cardBg": "#FDFCFA", "accentPrimary": "#302D2A", "accentHover": "#1E1C1A", "accentBadge": "#6B655E", "textPrimary": "#211F1D", "textSecondary": "#5E5953", "border": "#D7D0C4" },
+        { "id": "platinum-minimal", "name": "Platinum Minimal", "bgBase": "#F6F7F9", "bgSurface": "#E5E7EB", "cardBg": "#FFFFFF", "accentPrimary": "#334155", "accentHover": "#1E293B", "accentBadge": "#64748B", "textPrimary": "#1E242E", "textSecondary": "#5B6472", "border": "#D1D5DB" },
+        { "id": "alabaster-charcoal", "name": "Alabaster & Charcoal", "bgBase": "#FAF8F5", "bgSurface": "#E8E3DC", "cardBg": "#FFFFFF", "accentPrimary": "#363432", "accentHover": "#242220", "accentBadge": "#6E6862", "textPrimary": "#23211F", "textSecondary": "#605B56", "border": "#D8D1C7" },
+        { "id": "cool-silver-slate", "name": "Cool Silver & Slate", "bgBase": "#F5F7FA", "bgSurface": "#E2E6ED", "cardBg": "#FFFFFF", "accentPrimary": "#243447", "accentHover": "#182433", "accentBadge": "#4E6178", "textPrimary": "#18222F", "textSecondary": "#526071", "border": "#CCD3DE" }
+      ]
+    },
+    {
+      "id": "natural-earth",
+      "board": "07/10",
+      "title": "Doğal Toprak Tonları",
+      "description": "Doğadan ilham alan düşük doygunluklu, göz yormayan organik paletler",
+      "themes": [
+        { "id": "olive-warm-ivory", "name": "Olive & Warm Ivory", "bgBase": "#FAF6F0", "bgSurface": "#E4EAE0", "cardBg": "#FFFFFF", "accentPrimary": "#4A5840", "accentHover": "#384330", "accentBadge": "#6B7C5E", "textPrimary": "#23291E", "textSecondary": "#586151", "border": "#D1DACB" },
+        { "id": "moss-linen", "name": "Moss & Linen", "bgBase": "#F6F8F5", "bgSurface": "#DDE4DA", "cardBg": "#FFFFFF", "accentPrimary": "#344733", "accentHover": "#253424", "accentBadge": "#556E54", "textPrimary": "#1C261B", "textSecondary": "#4F5E4E", "border": "#C8D3C4" },
+        { "id": "clay-pebble", "name": "Clay & Pebble", "bgBase": "#FAF8F5", "bgSurface": "#E4E0D9", "cardBg": "#FFFFFF", "accentPrimary": "#8A5640", "accentHover": "#6E4331", "accentBadge": "#98654E", "textPrimary": "#2A211D", "textSecondary": "#615650", "border": "#D4CEC4" },
+        { "id": "cedar-mist", "name": "Cedar & Mist", "bgBase": "#FAF8F6", "bgSurface": "#E7E3DD", "cardBg": "#FFFFFF", "accentPrimary": "#6B5241", "accentHover": "#533E30", "accentBadge": "#8A6D59", "textPrimary": "#261E19", "textSecondary": "#5E544D", "border": "#D7D1C8" },
+        { "id": "river-stone-sage", "name": "River Stone & Sage", "bgBase": "#F4F6F5", "bgSurface": "#DCE1DC", "cardBg": "#FFFFFF", "accentPrimary": "#3B4D46", "accentHover": "#2B3934", "accentBadge": "#5C736A", "textPrimary": "#1C2622", "textSecondary": "#505E58", "border": "#C7CFC8" }
+      ]
+    },
+    {
+      "id": "pastel-neutral",
+      "board": "08/10",
+      "title": "Pastel & Nötr Harmoniler",
+      "description": "Ferah pastel yüzeyler üzerinde yüksek okunaklı koyu vurgular",
+      "themes": [
+        { "id": "soft-lavender-mist", "name": "Soft Lavender & Mist", "bgBase": "#FAF9FC", "bgSurface": "#ECE6F6", "cardBg": "#FFFFFF", "accentPrimary": "#6D4AA6", "accentHover": "#583A8A", "accentBadge": "#8B6AC2", "textPrimary": "#241B35", "textSecondary": "#5B526E", "border": "#DDD4EE" },
+        { "id": "powder-blue-pearl", "name": "Powder Blue & Pearl", "bgBase": "#F8FBFE", "bgSurface": "#E2EFF8", "cardBg": "#FFFFFF", "accentPrimary": "#1D70A2", "accentHover": "#155882", "accentBadge": "#3B8EC2", "textPrimary": "#142634", "textSecondary": "#4C6273", "border": "#CAE0F0" },
+        { "id": "blush-cloud-slate", "name": "Blush Cloud & Slate", "bgBase": "#FCF9F9", "bgSurface": "#F5E5E7", "cardBg": "#FFFFFF", "accentPrimary": "#8F2D4E", "accentHover": "#73223E", "accentBadge": "#B24C6D", "textPrimary": "#2E1920", "textSecondary": "#695159", "border": "#E9D2D5" },
+        { "id": "mint-cream-graphite", "name": "Mint Cream & Graphite", "bgBase": "#F6FBF8", "bgSurface": "#DDF3E8", "cardBg": "#FFFFFF", "accentPrimary": "#117A5A", "accentHover": "#0C6046", "accentBadge": "#2E9E7B", "textPrimary": "#142922", "textSecondary": "#486158", "border": "#C4E6D6" },
+        { "id": "periwinkle-ivory", "name": "Periwinkle & Ivory", "bgBase": "#FAF9F7", "bgSurface": "#E3E7F9", "cardBg": "#FFFFFF", "accentPrimary": "#4849B8", "accentHover": "#393A96", "accentBadge": "#6869D6", "textPrimary": "#1B1C3D", "textSecondary": "#525475", "border": "#CED4F0" }
+      ]
+    },
+    {
+      "id": "jewel-accent",
+      "board": "09/10",
+      "title": "Mücevher Vurgulu Açık Temalar",
+      "description": "Temiz nötr zemin üzerinde zengin ve prestijli %10 mücevher vurguları",
+      "themes": [
+        { "id": "royal-sapphire", "name": "Royal Sapphire", "bgBase": "#F9FAFC", "bgSurface": "#E4E8F0", "cardBg": "#FFFFFF", "accentPrimary": "#1B3B7B", "accentHover": "#132B5C", "accentBadge": "#2E56A6", "textPrimary": "#131C2E", "textSecondary": "#4E596E", "border": "#D1D8E5" },
+        { "id": "deep-amethyst", "name": "Deep Amethyst", "bgBase": "#FAF9FC", "bgSurface": "#E8E2F0", "cardBg": "#FFFFFF", "accentPrimary": "#6B2D8F", "accentHover": "#532070", "accentBadge": "#8846AD", "textPrimary": "#24162E", "textSecondary": "#5C4E66", "border": "#D8CFE3" },
+        { "id": "imperial-emerald", "name": "Imperial Emerald", "bgBase": "#F8FAF9", "bgSurface": "#E2EAE6", "cardBg": "#FFFFFF", "accentPrimary": "#0B5D42", "accentHover": "#084632", "accentBadge": "#1B7A5A", "textPrimary": "#12261F", "textSecondary": "#4B5E57", "border": "#CBD8D2" },
+        { "id": "velvet-burgundy", "name": "Velvet Burgundy", "bgBase": "#FAF8F5", "bgSurface": "#EBE2DC", "cardBg": "#FFFFFF", "accentPrimary": "#7A1C32", "accentHover": "#5E1425", "accentBadge": "#9E314A", "textPrimary": "#2B181C", "textSecondary": "#634E53", "border": "#DDD0C8" },
+        { "id": "deep-petrol-teal", "name": "Deep Petrol Teal", "bgBase": "#F6F9FA", "bgSurface": "#DFE9EB", "cardBg": "#FFFFFF", "accentPrimary": "#0F545C", "accentHover": "#0A3F45", "accentBadge": "#1F747E", "textPrimary": "#122629", "textSecondary": "#4B6063", "border": "#C8D8DC" }
+      ]
+    },
+    {
+      "id": "modern-accessible",
+      "board": "10/10",
+      "title": "Modern Kontrollü Vurgular & Erişilebilirlik",
+      "description": "WCAG AA yüksek kontrastlı modern SaaS ve teknoloji renk sistemleri",
+      "themes": [
+        { "id": "electric-indigo-ash", "name": "Electric Indigo & Ash", "bgBase": "#FFFFFF", "bgSurface": "#F1F3F5", "cardBg": "#FFFFFF", "accentPrimary": "#4F46E5", "accentHover": "#4338CA", "accentBadge": "#6366F1", "textPrimary": "#1E293B", "textSecondary": "#526071", "border": "#E2E8F0" },
+        { "id": "crisp-cyan-graphite", "name": "Crisp Cyan & Graphite", "bgBase": "#F8FAFC", "bgSurface": "#E2E8F0", "cardBg": "#FFFFFF", "accentPrimary": "#0891B2", "accentHover": "#0E7490", "accentBadge": "#06B6D4", "textPrimary": "#111827", "textSecondary": "#4B5563", "border": "#CBD5E1" },
+        { "id": "signal-teal-cloud", "name": "Signal Teal & Cloud", "bgBase": "#FAFBFD", "bgSurface": "#E5E7EB", "cardBg": "#FFFFFF", "accentPrimary": "#0D9488", "accentHover": "#0F766E", "accentBadge": "#14B8A6", "textPrimary": "#1F2937", "textSecondary": "#4B5563", "border": "#D1D5DB" },
+        { "id": "vibrant-violet-snow", "name": "Vibrant Violet & Snow", "bgBase": "#FFFFFF", "bgSurface": "#EEF2F6", "cardBg": "#FFFFFF", "accentPrimary": "#7C3AED", "accentHover": "#6D28D9", "accentBadge": "#8B5CF6", "textPrimary": "#1E1B4B", "textSecondary": "#52527A", "border": "#DDE3EC" },
+        { "id": "precision-azure-silver", "name": "Precision Azure & Silver", "bgBase": "#FFFFFF", "bgSurface": "#EBF1F5", "cardBg": "#FFFFFF", "accentPrimary": "#2563EB", "accentHover": "#1D4ED8", "accentBadge": "#3B82F6", "textPrimary": "#0F172A", "textSecondary": "#475569", "border": "#D4DFEA" }
+      ]
+    }
+  ]
+}

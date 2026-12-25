@@ -14,6 +14,9 @@ public class ProcessUsageItem
     public string Category { get; set; } = "Uygulama";
     public bool IsBloatware { get; set; }
     public bool IsProtected { get; set; }
+    public bool IsCryptoOrAnomaly { get; set; }
+    public string AnomalyReason { get; set; } = "";
+    public string ExecutablePath { get; set; } = "";
 
     public string DisplayName => string.IsNullOrWhiteSpace(WindowTitle) ? ProcessName : $"{ProcessName} — {WindowTitle}";
     public string CpuText => $"%{CpuPercent:F1}";
@@ -50,6 +53,13 @@ public class ProcessMonitorService(AuditLogService audit, SystemOptimizerService
         "TextInputHost", "ctfmon", "sihost", "taskhostw", "RuntimeBroker",
         "AegisCore", "DriverGuard"
     };
+
+    private static readonly string[] KnownCryptoMinerKeywords =
+    [
+        "xmrig", "minerd", "ethminer", "nbminer", "lolminer", "gminer",
+        "phoenixminer", "t-rex", "kawpow", "nanominer", "teamredminer",
+        "cpuminer", "cryptonight", "nicehash", "monerod"
+    ];
 
     // Safe-to-close non-essential Windows widgets, background telemetry/companion & bloat apps
     private static readonly HashSet<string> UnnecessaryWindowsApps = new(StringComparer.OrdinalIgnoreCase)
@@ -116,6 +126,25 @@ public class ProcessMonitorService(AuditLogService audit, SystemOptimizerService
                     string title = "";
                     try { title = proc.MainWindowTitle ?? ""; } catch { }
 
+                    bool isMinerKeyword = KnownCryptoMinerKeywords.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase));
+                    string exePath = "";
+                    if (!isProtected && (isMinerKeyword || cpuPct >= 14.0))
+                    {
+                        try { exePath = proc.MainModule?.FileName ?? ""; } catch { }
+                    }
+
+                    bool isTempPath = !string.IsNullOrWhiteSpace(exePath) &&
+                                      (exePath.Contains(@"\Temp\", StringComparison.OrdinalIgnoreCase) ||
+                                       exePath.Contains(@"\AppData\Local\Temp", StringComparison.OrdinalIgnoreCase));
+                    bool isHighHiddenLoad = !isProtected && string.IsNullOrWhiteSpace(title) && cpuPct >= 42.0;
+                    bool isAnomaly = isMinerKeyword || (isTempPath && cpuPct >= 14.0) || isHighHiddenLoad;
+
+                    string anomalyNote = isMinerKeyword
+                        ? "Şüpheli Kripto Madenci İmzası!"
+                        : (isTempPath && cpuPct >= 14.0
+                            ? $"Geçici klasörden (%TEMP%) yüksek CPU yükü (%{cpuPct:F0})"
+                            : (isHighHiddenLoad ? $"Penceresiz arka plan sürecinde anormal CPU yükü (%{cpuPct:F0})" : ""));
+
                     if (!string.IsNullOrWhiteSpace(search) &&
                         !name.Contains(search, StringComparison.OrdinalIgnoreCase) &&
                         !title.Contains(search, StringComparison.OrdinalIgnoreCase))
@@ -131,7 +160,10 @@ public class ProcessMonitorService(AuditLogService audit, SystemOptimizerService
                         IoKbps = Math.Round(ioKbps, 1),
                         IsProtected = isProtected,
                         IsBloatware = isBloat,
-                        Category = isBloat ? "Gereksiz Arka Plan" : (isProtected ? "Sistem (Korumalı)" : "Uygulama")
+                        IsCryptoOrAnomaly = isAnomaly,
+                        AnomalyReason = anomalyNote,
+                        ExecutablePath = exePath,
+                        Category = isAnomaly ? "Kripto / Anormal Yük" : (isBloat ? "Gereksiz Arka Plan" : (isProtected ? "Sistem (Korumalı)" : "Uygulama"))
                     });
                 }
                 catch { }
@@ -150,6 +182,7 @@ public class ProcessMonitorService(AuditLogService audit, SystemOptimizerService
                 "CPU" => items.OrderByDescending(x => x.CpuPercent).ThenByDescending(x => x.RamMb),
                 "IO" => items.OrderByDescending(x => x.IoKbps).ThenByDescending(x => x.RamMb),
                 "Bloat" => items.OrderByDescending(x => x.IsBloatware).ThenByDescending(x => x.RamMb),
+                "Anomaly" => items.OrderByDescending(x => x.IsCryptoOrAnomaly).ThenByDescending(x => x.CpuPercent),
                 _ => items.OrderByDescending(x => x.RamMb).ThenByDescending(x => x.CpuPercent)
             };
 

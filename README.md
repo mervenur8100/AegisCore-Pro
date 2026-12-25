@@ -2,7 +2,7 @@
   <img src="Assets/aegiscore_logo.png" alt="AegisCore Pro Logo" width="120" />
 </p>
 
-<h1 align="center">AegisCore Pro v4.5.0</h1>
+<h1 align="center">AegisCore Pro v4.6.0</h1>
 
 <p align="center">
   <b>Güvenli, Hızlı ve Sıfır Bloatware Windows Sürücü, Sistem Sağlığı &amp; Sızma Kalkanı</b><br/>
@@ -51,10 +51,10 @@
 - Her 5 dakikada bir salt-okunur olarak taklit sistem süreçlerini, imzasız çekirdek sürücülerini, dosyasız WMI aboneliklerini (`root\subscription`), şüpheli başlangıç kayıtlarını ve canlı dış TCP bağlantılarını denetler.
 - Satıra çift tıklayarak **Canlı TCP Soket & Dijital İmza İnceleme Modalı**, tek tıkla **Windows Defender Çekirdek Taraması** ve **Salt-Okunur `sfc /verifyonly`** doğrulaması sunar.
 
-### 6. Cyber-Glass v4.5 Arayüzü, Oyun Bileşenleri & Gizli Arka Plan CMD Motoru
-- **Cyber-Glass Luxury OS & 10 Canlı Tema:** Çerçevesiz (`WindowChrome`) cam başlık çubuğu, Windows 11 Mica/Acrylic & duvar kağıdı renk senkronizasyonu, **5 Soft** (*İnci Gün Işığı Açık* dahil) ve **5 Belirgin** tema, Cam Onay Modalları ve sağ alt Toast bildirimleri.
-- **VEN/DEV Eşleştirmesi, Yoksayma Listesi & Çevrimdışı Ağ Paketi:** Benzersiz Donanım Kimliği (`VEN/DEV`) bazlı WHQL tarama, SHA-256 + Defender + Bloatware filtresi, sürüm sabitleme (**Ignore List**) ve format sonrası Wi-Fi/Ethernet/Bluetooth kurtarma paketi.
-- **Oyun Kütüphaneleri & Gizli CMD (`Python / pip / npm / Winget`):** DirectX, Visual C++ 2013–2022, .NET ve OpenAL tamamlayıcı; ayrıca ekranda siyah pencere açmadan Python `pip`, `npm` ve Winget paketlerini arka planda güncelleyip uygulama içi canlı terminale aktaran CMD motoru.
+### 6. Merkezi 60 Tema Motoru (10 Koyu + 50 Açık Tema), S.M.A.R.T. &amp; Güvenli Bakım (v4.6.0)
+- **Merkezi 60 Tema Motoru (60–30–10 + WCAG 2.1 AA):** **10 Koyu Tema** (*OLED, Soft Koyu ve Duvar Kağıdı Dinamik*) ile **10 Kategori / 50 Açık Tema** ([themes/aegiscore-light-themes.json](themes/aegiscore-light-themes.json)) koleksiyonu; anlık önizleme kartları, kategori hap filtreleri ve Windows 11 Mica/Acrylic entegrasyonu.
+- **Canlı S.M.A.R.T., Kripto/Anomali Tespiti &amp; Üst Bar Bildirim Merkezi:** Disk kalan ömür (%), sıcaklık (°C), çalışma saati, kripto madenci/anormal kaynak tespiti, global **Rahatsız Etme Modu (DND)** ve Kritik Uyarı Çekmecesi.
+- **Sürücü Kalıntısı Temizliği, Yedekli Kayıt Defteri Bakımı &amp; Sorun Giderme Asistanı:** Yetim sürücü önbellek temizliği, otomatik `.reg` yedekli kullanıcı Kayıt Defteri bakımı + tek tıkla Rollback, adım adım Sorun Giderme Asistanı, oyun kütüphaneleri ve gizli arka plan CMD (`Python / pip / npm / Winget`) motoru.
 
 ---
 

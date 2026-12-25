@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,41 +13,60 @@ using MediaColor = System.Windows.Media.Color;
 
 namespace DriverGuard.Services;
 
+public class ThemeCategoryInfo : INotifyPropertyChanged
+{
+    private bool _isSelected;
+
+    public string Id { get; init; } = "";
+    public string Board { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string ShortPillLabel { get; init; } = "";
+    public string Description { get; init; } = "";
+    public int Count { get; init; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public class AppThemePalette : INotifyPropertyChanged
 {
     private bool _isActive;
 
     public string Id { get; init; } = "";
     public string DisplayName { get; init; } = "";
+    public string CategoryId { get; init; } = "";
+    public string CategoryBoard { get; init; } = "01/10";
+    public string CategoryTitle { get; init; } = "";
     public string Subtitle { get; init; } = "";
-    public string Group { get; init; } = "Soft"; // "Soft" or "Belirgin"
-    public bool IsLight { get; init; }
+    public bool IsLight { get; init; } = true;
     public bool DynamicWallpaperSync { get; init; }
-    public string Canvas { get; init; } = "#0A101D";
-    public string Sidebar { get; init; } = "#0B1220";
-    public string Header { get; init; } = "#0C1424";
-    public string Surface { get; init; } = "#111A2C";
-    public string Elevated { get; init; } = "#17233A";
-    public string HeroStart { get; init; } = "#13223A";
-    public string HeroEnd { get; init; } = "#0D1526";
-    public string AccentSubtleBg { get; init; } = "#132946";
-    public string AccentSubtleBorder { get; init; } = "#244B7A";
-    public string BorderSubtle { get; init; } = "#1E2D45";
-    public string BorderStrong { get; init; } = "#2F4568";
-    public string TextPrimary { get; init; } = "#F1F5F9";
-    public string TextSecondary { get; init; } = "#94A3B8";
-    public string TextMuted { get; init; } = "#64748B";
-    public string AccentPrimary { get; init; } = "#38BDF8";
-    public string AccentSecondary { get; init; } = "#6366F1";
-    public string Success { get; init; } = "#10B981";
-    public string Warning { get; init; } = "#F59E0B";
-    public string Danger { get; init; } = "#EF4444";
-    public string Aurora1 { get; init; } = "#0EA5E9";
-    public string Aurora2 { get; init; } = "#4F46E5";
-    public string Aurora3 { get; init; } = "#14B8A6";
 
-    // Backward-compatible property alias for XAML bindings
-    public string AccentBright => AccentPrimary;
+    // 60-30-10 + WCAG AA Official Tokens (Supported for BOTH Dark & Light Themes)
+    public string BgBase { get; init; } = "#F7FAFC";        // 60% Dominant Base
+    public string BgSurface { get; init; } = "#E6EEF6";     // 30% Secondary Surface (Sidebar, Top Bar, Hero, Passive)
+    public string CardBg { get; init; } = "#FFFFFF";        // Elevated Cards & Modals
+    public string AccentPrimary { get; init; } = "#1D4ED8"; // 10% Primary CTA, Active Nav, Active Tab
+    public string AccentHover { get; init; } = "#1E40AF";   // CTA & Interactive Hover
+    public string AccentBadge { get; init; } = "#3B82F6";   // Secondary Badges ("2 Güncelleme", WHQL/SHA-256)
+    public string TextPrimary { get; init; } = "#0F172A";   // Headings & Main Copy (Never #000000, >= 4.5:1)
+    public string TextSecondary { get; init; } = "#475569"; // Subtitles, Timestamps, Passive Nav
+    public string Border { get; init; } = "#CBD5E1";        // 1px Soft Separation
+
+    public string OnAccentHex => ThemeService.GetContrastingTextHex(AccentPrimary);
 
     public bool IsActive
     {
@@ -57,11 +78,15 @@ public class AppThemePalette : INotifyPropertyChanged
                 _isActive = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ActiveBadgeVisibility));
+                OnPropertyChanged(nameof(PreviewFrameBrush));
+                OnPropertyChanged(nameof(PreviewFrameThickness));
             }
         }
     }
 
     public Visibility ActiveBadgeVisibility => IsActive ? Visibility.Visible : Visibility.Collapsed;
+    public string PreviewFrameBrush => IsActive ? AccentPrimary : Border;
+    public Thickness PreviewFrameThickness => IsActive ? new Thickness(2) : new Thickness(1);
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
@@ -70,11 +95,26 @@ public class AppThemePalette : INotifyPropertyChanged
 
 public static class ThemeService
 {
+    public const string DefaultThemeId = "nordic-cobalt";
+    public const string DefaultDarkThemeId = "okyanus-anhrasit";
+
+    // Fixed Semantic Status Colors (Common Across All Themes)
+    public const string SemanticSuccess = "#10B981";
+    public const string SemanticSuccessBg = "#ECFDF5";
+    public const string SemanticSuccessText = "#065F46";
+
+    public const string SemanticWarning = "#D97706";
+    public const string SemanticWarningBg = "#FFFBEB";
+    public const string SemanticWarningText = "#92400E";
+
+    public const string SemanticDanger = "#DC2626";
+    public const string SemanticDangerBg = "#FEF2F2";
+    public const string SemanticDangerText = "#991B1B";
+
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMWA_BORDER_COLOR = 34;
     private const int DWMWA_CAPTION_COLOR = 35;
-    private const int DWMWA_TEXT_COLOR = 36;
     private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
     private const int DWMWCP_ROUND = 2;
@@ -84,166 +124,14 @@ public static class ThemeService
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-    // Exact 10 themes from design-tokens.json (Single Source of Truth)
-    public static readonly List<AppThemePalette> Themes =
-    [
-        // =========================================================================
-        // SOFT TEMALAR (5 Kart)
-        // =========================================================================
-        new()
-        {
-            Id = "okyanus-anhrasit", DisplayName = "Okyanus Anhrasit",
-            Subtitle = "Dengeli, sakin dokunsal koyu ton", Group = "Soft", IsLight = false,
-            Canvas = "#0A101D", Sidebar = "#DF0B1220", Header = "#E60C1424",
-            Surface = "#CC111A2C", Elevated = "#D917243B",
-            HeroStart = "#14243D", HeroEnd = "#0D1628",
-            AccentSubtleBg = "#2E38BDF8", AccentSubtleBorder = "#5538BDF8",
-            BorderSubtle = "#1FFFFFFF", BorderStrong = "#36FFFFFF",
-            TextPrimary = "#F1F5F9", TextSecondary = "#94A3B8", TextMuted = "#64748B",
-            AccentPrimary = "#38BDF8", AccentSecondary = "#6366F1",
-            Success = "#10B981", Warning = "#F59E0B", Danger = "#EF4444",
-            Aurora1 = "#0EA5E9", Aurora2 = "#4F46E5", Aurora3 = "#14B8A6"
-        },
-        new()
-        {
-            Id = "kuzey-buzulu", DisplayName = "Kuzey Buzulu (Navil)",
-            Subtitle = "İskandinav buz mavisi stil, sıfır göz yorgunluğu", Group = "Soft", IsLight = false,
-            Canvas = "#09131F", Sidebar = "#DF0A1523", Header = "#E60B1828",
-            Surface = "#CC0F1D2E", Elevated = "#D915283E",
-            HeroStart = "#132942", HeroEnd = "#0C1929",
-            AccentSubtleBg = "#2E60A5FA", AccentSubtleBorder = "#5560A5FA",
-            BorderSubtle = "#1FFFFFFF", BorderStrong = "#36FFFFFF",
-            TextPrimary = "#F0F9FF", TextSecondary = "#8FAAC8", TextMuted = "#627D9C",
-            AccentPrimary = "#60A5FA", AccentSecondary = "#22D3EE",
-            Success = "#34D399", Warning = "#FBBF24", Danger = "#F87171",
-            Aurora1 = "#3B82F6", Aurora2 = "#06B6D4", Aurora3 = "#818CF8"
-        },
-        new()
-        {
-            Id = "kadife-lavanta", DisplayName = "Kadife Lavanta",
-            Subtitle = "Yumuşak gece moru ve pastel menekşe", Group = "Soft", IsLight = false,
-            Canvas = "#110D1D", Sidebar = "#DF120D20", Header = "#E6151026",
-            Surface = "#CC1B152E", Elevated = "#D9241C3D",
-            HeroStart = "#261B42", HeroEnd = "#161126",
-            AccentSubtleBg = "#2EA78BFA", AccentSubtleBorder = "#55A78BFA",
-            BorderSubtle = "#1FFFFFFF", BorderStrong = "#36FFFFFF",
-            TextPrimary = "#F5F3FF", TextSecondary = "#A89EC9", TextMuted = "#786E99",
-            AccentPrimary = "#A78BFA", AccentSecondary = "#EC4899",
-            Success = "#34D399", Warning = "#FBBF24", Danger = "#FB7185",
-            Aurora1 = "#8B5CF6", Aurora2 = "#D946EF", Aurora3 = "#6366F1"
-        },
-        new()
-        {
-            Id = "adacayi-cam", DisplayName = "Adaçayı & Çam",
-            Subtitle = "Doğal yeşil çamlı dinlendirici palet", Group = "Soft", IsLight = false,
-            Canvas = "#0A1512", Sidebar = "#DF0B1713", Header = "#E60D1C17",
-            Surface = "#CC11221D", Elevated = "#D9172E27",
-            HeroStart = "#14332A", HeroEnd = "#0D1D18",
-            AccentSubtleBg = "#2E34D399", AccentSubtleBorder = "#5534D399",
-            BorderSubtle = "#1FFFFFFF", BorderStrong = "#36FFFFFF",
-            TextPrimary = "#ECFDF5", TextSecondary = "#8CB5A7", TextMuted = "#5E8779",
-            AccentPrimary = "#34D399", AccentSecondary = "#2DD4BF",
-            Success = "#10B981", Warning = "#F59E0B", Danger = "#F87171",
-            Aurora1 = "#10B981", Aurora2 = "#0D9488", Aurora3 = "#059669"
-        },
-        new()
-        {
-            Id = "inci-gun-isigi", DisplayName = "İnci Gün Işığı (Açık)",
-            Subtitle = "Göz almayan mat porselen yüzeyler, keskin okunabilirlik", Group = "Soft", IsLight = true,
-            Canvas = "#F2F5FA", Sidebar = "#F2F6F9FD", Header = "#F2F8FAFC",
-            Surface = "#EBFFFFFF", Elevated = "#F5EEF3FA",
-            HeroStart = "#E6F0FF", HeroEnd = "#F3F7FC",
-            AccentSubtleBg = "#222563EB", AccentSubtleBorder = "#552563EB",
-            BorderSubtle = "#FFD6DFEC", BorderStrong = "#FFB4C3D8",
-            TextPrimary = "#0F172A", TextSecondary = "#475569", TextMuted = "#64748B",
-            AccentPrimary = "#2563EB", AccentSecondary = "#0EA5E9",
-            Success = "#059669", Warning = "#D97706", Danger = "#DC2626",
-            Aurora1 = "#93C5FD", Aurora2 = "#A5F3FC", Aurora3 = "#C7D2FE"
-        },
-
-        // =========================================================================
-        // BELİRGİN TEMALAR (5 Kart)
-        // =========================================================================
-        new()
-        {
-            Id = "duvar-kagidi-dinamik", DisplayName = "Duvar Kağıdı Dinamik",
-            Subtitle = "Masaüstü duvar kağıdınızdan taranıp otomatik uyumlanır", Group = "Belirgin", IsLight = false,
-            DynamicWallpaperSync = true,
-            Canvas = "#0C111E", Sidebar = "#DF0D1422", Header = "#E60F1728",
-            Surface = "#CC141D30", Elevated = "#D91B2842",
-            HeroStart = "#182744", HeroEnd = "#101728",
-            AccentSubtleBg = "#2E38BDF8", AccentSubtleBorder = "#5538BDF8",
-            BorderSubtle = "#1FFFFFFF", BorderStrong = "#38FFFFFF",
-            TextPrimary = "#F8FAFC", TextSecondary = "#94A3B8", TextMuted = "#64748B",
-            AccentPrimary = "#38BDF8", AccentSecondary = "#A855F7",
-            Success = "#10B981", Warning = "#F59E0B", Danger = "#EF4444",
-            Aurora1 = "#0EA5E9", Aurora2 = "#8B5CF6", Aurora3 = "#EC4899"
-        },
-        new()
-        {
-            Id = "obsidyen-siber", DisplayName = "Obsidyen Siber",
-            Subtitle = "Saf OLED karbon siyah ve elektrik mavisi kontrast", Group = "Belirgin", IsLight = false,
-            Canvas = "#05070B", Sidebar = "#EA070A10", Header = "#EB080C14",
-            Surface = "#D60D121C", Elevated = "#E0131B2A",
-            HeroStart = "#0D223A", HeroEnd = "#080C14",
-            AccentSubtleBg = "#2B00E5FF", AccentSubtleBorder = "#6600E5FF",
-            BorderSubtle = "#22FFFFFF", BorderStrong = "#4000E5FF",
-            TextPrimary = "#F8FAFC", TextSecondary = "#7E8FA6", TextMuted = "#58687E",
-            AccentPrimary = "#00E5FF", AccentSecondary = "#3B82F6",
-            Success = "#00E676", Warning = "#FFB300", Danger = "#FF1744",
-            Aurora1 = "#00E5FF", Aurora2 = "#2563EB", Aurora3 = "#7C3AED"
-        },
-        new()
-        {
-            Id = "yakut-karbon", DisplayName = "Yakut Karbon",
-            Subtitle = "Koyu volkanik karbon üzerine kıvılcım yakut vurgusu", Group = "Belirgin", IsLight = false,
-            Canvas = "#11090C", Sidebar = "#E5130A0E", Header = "#EB160C10",
-            Surface = "#CC1D0F14", Elevated = "#D928151C",
-            HeroStart = "#30131C", HeroEnd = "#160C10",
-            AccentSubtleBg = "#2EF43F5E", AccentSubtleBorder = "#66F43F5E",
-            BorderSubtle = "#20FFFFFF", BorderStrong = "#42F43F5E",
-            TextPrimary = "#FFF1F2", TextSecondary = "#B8939C", TextMuted = "#87646D",
-            AccentPrimary = "#F43F5E", AccentSecondary = "#FB923C",
-            Success = "#10B981", Warning = "#F59E0B", Danger = "#FF2E54",
-            Aurora1 = "#E11D48", Aurora2 = "#F97316", Aurora3 = "#9F1239"
-        },
-        new()
-        {
-            Id = "zumrut-matris", DisplayName = "Zümrüt Matris",
-            Subtitle = "Siber güvenlik konsolu estetiği, yüksek netlikli neon zümrüt", Group = "Belirgin", IsLight = false,
-            Canvas = "#050E0B", Sidebar = "#E507110D", Header = "#EB081410",
-            Surface = "#CC0C1B15", Elevated = "#D912281F",
-            HeroStart = "#0F2E22", HeroEnd = "#081410",
-            AccentSubtleBg = "#2B00F5A0", AccentSubtleBorder = "#6600F5A0",
-            BorderSubtle = "#20FFFFFF", BorderStrong = "#4000F5A0",
-            TextPrimary = "#ECFDF5", TextSecondary = "#7DA898", TextMuted = "#537A6B",
-            AccentPrimary = "#00F5A0", AccentSecondary = "#00D9F5",
-            Success = "#00F5A0", Warning = "#FBBF24", Danger = "#FB7185",
-            Aurora1 = "#00F5A0", Aurora2 = "#00D9F5", Aurora3 = "#059669"
-        },
-        new()
-        {
-            Id = "kraliyet-altin", DisplayName = "Kraliyet Gece & Altın",
-            Subtitle = "Lüks gece laciverti üzerinde sıcak şampanya altın detaylar", Group = "Belirgin", IsLight = false,
-            Canvas = "#0B0D14", Sidebar = "#E50D0F18", Header = "#EB10131E",
-            Surface = "#CC151824", Elevated = "#D91D2132",
-            HeroStart = "#282015", HeroEnd = "#10131E",
-            AccentSubtleBg = "#2EF5C26B", AccentSubtleBorder = "#66F5C26B",
-            BorderSubtle = "#20FFFFFF", BorderStrong = "#42F5C26B",
-            TextPrimary = "#FAF8F5", TextSecondary = "#A19B90", TextMuted = "#736D63",
-            AccentPrimary = "#F5C26B", AccentSecondary = "#D97706",
-            Success = "#34D399", Warning = "#F59E0B", Danger = "#F43F5E",
-            Aurora1 = "#D97706", Aurora2 = "#F59E0B", Aurora3 = "#312E81"
-        }
-    ];
-
     private static readonly Dictionary<string, string> LegacyIdMap = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SoftSlate"] = "okyanus-anhrasit",
         ["SoftNord"] = "kuzey-buzulu",
         ["SoftMocha"] = "kadife-lavanta",
         ["SoftSage"] = "adacayi-cam",
-        ["SoftPearl"] = "inci-gun-isigi",
+        ["SoftPearl"] = "nordic-cobalt",
+        ["inci-gun-isigi"] = "nordic-cobalt",
         ["VibrantWallpaper"] = "duvar-kagidi-dinamik",
         ["VibrantCyber"] = "obsidyen-siber",
         ["VibrantRuby"] = "yakut-karbon",
@@ -251,11 +139,298 @@ public static class ThemeService
         ["VibrantGold"] = "kraliyet-altin"
     };
 
+    public static List<ThemeCategoryInfo> Categories { get; } = [];
+    public static List<AppThemePalette> Themes { get; } = [];
+
+    static ThemeService()
+    {
+        LoadThemeCatalog();
+    }
+
+    private static void LoadThemeCatalog()
+    {
+        Categories.Clear();
+        Themes.Clear();
+
+        // =====================================================================
+        // 1. KOYU TEMALAR (10 Koyu Tema: 5 Soft Koyu + 5 Siber / Belirgin Koyu)
+        // =====================================================================
+        var darkSoftThemes = new List<AppThemePalette>
+        {
+            new()
+            {
+                Id = "okyanus-anhrasit", DisplayName = "Okyanus Anhrasit",
+                CategoryId = "dark-soft", CategoryBoard = "KOYU 01/02", CategoryTitle = "Koyu Soft Harmoniler",
+                Subtitle = "KOYU • Dengeli, sakin dokunsal okyanus antrasit tonu", IsLight = false,
+                BgBase = "#0A101D", BgSurface = "#0E1729", CardBg = "#131F35",
+                AccentPrimary = "#38BDF8", AccentHover = "#0EA5E9", AccentBadge = "#6366F1",
+                TextPrimary = "#F1F5F9", TextSecondary = "#94A3B8", Border = "#1F304D"
+            },
+            new()
+            {
+                Id = "kuzey-buzulu", DisplayName = "Kuzey Buzulu (Navil)",
+                CategoryId = "dark-soft", CategoryBoard = "KOYU 01/02", CategoryTitle = "Koyu Soft Harmoniler",
+                Subtitle = "KOYU • İskandinav gece buz mavisi, sıfır göz yorgunluğu", IsLight = false,
+                BgBase = "#09131F", BgSurface = "#0D1A2B", CardBg = "#112238",
+                AccentPrimary = "#60A5FA", AccentHover = "#3B82F6", AccentBadge = "#22D3EE",
+                TextPrimary = "#F0F9FF", TextSecondary = "#8FAAC8", Border = "#1D3450"
+            },
+            new()
+            {
+                Id = "kadife-lavanta", DisplayName = "Kadife Lavanta",
+                CategoryId = "dark-soft", CategoryBoard = "KOYU 01/02", CategoryTitle = "Koyu Soft Harmoniler",
+                Subtitle = "KOYU • Yumuşak gece moru ve pastel menekşe vurguları", IsLight = false,
+                BgBase = "#110D1D", BgSurface = "#171128", CardBg = "#1F1735",
+                AccentPrimary = "#A78BFA", AccentHover = "#8B5CF6", AccentBadge = "#EC4899",
+                TextPrimary = "#F5F3FF", TextSecondary = "#A89EC9", Border = "#2F244D"
+            },
+            new()
+            {
+                Id = "adacayi-cam", DisplayName = "Adaçayı & Çam",
+                CategoryId = "dark-soft", CategoryBoard = "KOYU 01/02", CategoryTitle = "Koyu Soft Harmoniler",
+                Subtitle = "KOYU • Doğal koyu çam yeşili dinlendirici sistem paleti", IsLight = false,
+                BgBase = "#0A1512", BgSurface = "#0E1D18", CardBg = "#132720",
+                AccentPrimary = "#34D399", AccentHover = "#10B981", AccentBadge = "#2DD4BF",
+                TextPrimary = "#ECFDF5", TextSecondary = "#8CB5A7", Border = "#1E3C32"
+            },
+            new()
+            {
+                Id = "gece-kobalt", DisplayName = "Gece Kobalt (Dark Nordic)",
+                CategoryId = "dark-soft", CategoryBoard = "KOYU 01/02", CategoryTitle = "Koyu Soft Harmoniler",
+                Subtitle = "KOYU • Nordic Cobalt'ın derin gece mavisi kurumsal karşılığı", IsLight = false,
+                BgBase = "#0B1120", BgSurface = "#111827", CardBg = "#172136",
+                AccentPrimary = "#3B82F6", AccentHover = "#2563EB", AccentBadge = "#0EA5E9",
+                TextPrimary = "#F8FAFC", TextSecondary = "#94A3B8", Border = "#24324D"
+            }
+        };
+
+        var darkVibrantThemes = new List<AppThemePalette>
+        {
+            new()
+            {
+                Id = "duvar-kagidi-dinamik", DisplayName = "Duvar Kağıdı Dinamik",
+                CategoryId = "dark-vibrant", CategoryBoard = "KOYU 02/02", CategoryTitle = "Koyu Siber & Belirgin",
+                Subtitle = "KOYU • Masaüstü duvar kağıdınızdan taranıp otomatik uyumlanır", IsLight = false,
+                DynamicWallpaperSync = true,
+                BgBase = "#0C111E", BgSurface = "#101829", CardBg = "#162038",
+                AccentPrimary = "#38BDF8", AccentHover = "#0EA5E9", AccentBadge = "#A855F7",
+                TextPrimary = "#F8FAFC", TextSecondary = "#94A3B8", Border = "#233250"
+            },
+            new()
+            {
+                Id = "obsidyen-siber", DisplayName = "Obsidyen Siber (OLED)",
+                CategoryId = "dark-vibrant", CategoryBoard = "KOYU 02/02", CategoryTitle = "Koyu Siber & Belirgin",
+                Subtitle = "KOYU • Saf OLED karbon siyah ve elektrik mavisi kontrast", IsLight = false,
+                BgBase = "#05070B", BgSurface = "#0A0E17", CardBg = "#101624",
+                AccentPrimary = "#00E5FF", AccentHover = "#00B8D4", AccentBadge = "#3B82F6",
+                TextPrimary = "#F8FAFC", TextSecondary = "#8899B0", Border = "#1C283E"
+            },
+            new()
+            {
+                Id = "yakut-karbon", DisplayName = "Yakut Karbon",
+                CategoryId = "dark-vibrant", CategoryBoard = "KOYU 02/02", CategoryTitle = "Koyu Siber & Belirgin",
+                Subtitle = "KOYU • Volkanik karbon zemin üzerine kıvılcım yakut vurgusu", IsLight = false,
+                BgBase = "#11090C", BgSurface = "#180D12", CardBg = "#221219",
+                AccentPrimary = "#F43F5E", AccentHover = "#E11D48", AccentBadge = "#FB923C",
+                TextPrimary = "#FFF1F2", TextSecondary = "#B8939C", Border = "#381D28"
+            },
+            new()
+            {
+                Id = "zumrut-matris", DisplayName = "Zümrüt Matris",
+                CategoryId = "dark-vibrant", CategoryBoard = "KOYU 02/02", CategoryTitle = "Koyu Siber & Belirgin",
+                Subtitle = "KOYU • Siber güvenlik konsolu estetiği, yüksek netlikli zümrüt", IsLight = false,
+                BgBase = "#050E0B", BgSurface = "#091611", CardBg = "#0F221A",
+                AccentPrimary = "#00F5A0", AccentHover = "#00C982", AccentBadge = "#00D9F5",
+                TextPrimary = "#ECFDF5", TextSecondary = "#82AD9D", Border = "#193A2D"
+            },
+            new()
+            {
+                Id = "kraliyet-altin", DisplayName = "Kraliyet Gece & Altın",
+                CategoryId = "dark-vibrant", CategoryBoard = "KOYU 02/02", CategoryTitle = "Koyu Siber & Belirgin",
+                Subtitle = "KOYU • Gece laciverti üzerinde sıcak şampanya altın detaylar", IsLight = false,
+                BgBase = "#0B0D14", BgSurface = "#111420", CardBg = "#181C2C",
+                AccentPrimary = "#F5C26B", AccentHover = "#D99B38", AccentBadge = "#D97706",
+                TextPrimary = "#FAF8F5", TextSecondary = "#A6A095", Border = "#2B3046"
+            }
+        };
+
+        Themes.AddRange(darkSoftThemes);
+        Themes.AddRange(darkVibrantThemes);
+
+        int darkCount = Themes.Count; // 10
+
+        var lightCategories = new List<ThemeCategoryInfo>();
+
+        // =====================================================================
+        // 2. 50 AÇIK TEMA (themes/aegiscore-light-themes.json — 10 Kategori)
+        // =====================================================================
+        string? json = null;
+        try
+        {
+            var diskPath = Path.Combine(AppContext.BaseDirectory, "themes", "aegiscore-light-themes.json");
+            if (File.Exists(diskPath))
+            {
+                json = File.ReadAllText(diskPath);
+            }
+            else
+            {
+                var asm = Assembly.GetExecutingAssembly();
+                var resName = asm.GetManifestResourceNames()
+                    .FirstOrDefault(n => n.EndsWith("aegiscore-light-themes.json", StringComparison.OrdinalIgnoreCase));
+                if (resName != null)
+                {
+                    using var stream = asm.GetManifestResourceStream(resName);
+                    if (stream != null)
+                    {
+                        using var reader = new StreamReader(stream);
+                        json = reader.ReadToEnd();
+                    }
+                }
+            }
+        }
+        catch { }
+
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("categories", out var catsEl) && catsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var catEl in catsEl.EnumerateArray())
+                    {
+                        var catId = GetStr(catEl, "id", "cat");
+                        var board = GetStr(catEl, "board", "01/10");
+                        var title = GetStr(catEl, "title", "Temalar");
+                        var desc = GetStr(catEl, "description", "");
+                        int count = 0;
+
+                        if (catEl.TryGetProperty("themes", out var thArr) && thArr.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var tEl in thArr.EnumerateArray())
+                            {
+                                count++;
+                                Themes.Add(new AppThemePalette
+                                {
+                                    Id = GetStr(tEl, "id", DefaultThemeId),
+                                    DisplayName = GetStr(tEl, "name", "Nordic Cobalt"),
+                                    CategoryId = catId,
+                                    CategoryBoard = board,
+                                    CategoryTitle = title,
+                                    Subtitle = $"{board} • {title}",
+                                    IsLight = true,
+                                    BgBase = GetStr(tEl, "bgBase", "#F7FAFC"),
+                                    BgSurface = GetStr(tEl, "bgSurface", "#E6EEF6"),
+                                    CardBg = GetStr(tEl, "cardBg", "#FFFFFF"),
+                                    AccentPrimary = GetStr(tEl, "accentPrimary", "#1D4ED8"),
+                                    AccentHover = GetStr(tEl, "accentHover", "#1E40AF"),
+                                    AccentBadge = GetStr(tEl, "accentBadge", "#3B82F6"),
+                                    TextPrimary = GetStr(tEl, "textPrimary", "#0F172A"),
+                                    TextSecondary = GetStr(tEl, "textSecondary", "#475569"),
+                                    Border = GetStr(tEl, "border", "#CBD5E1")
+                                });
+                            }
+                        }
+
+                        var shortName = board.Split('/')[0] + " · " + ShortenCategoryTitle(title);
+                        lightCategories.Add(new ThemeCategoryInfo
+                        {
+                            Id = catId,
+                            Board = board,
+                            Title = title,
+                            ShortPillLabel = shortName,
+                            Description = desc,
+                            Count = count
+                        });
+                    }
+                }
+            }
+            catch { }
+        }
+
+        int lightCount = Themes.Count - darkCount;
+
+        // Build Filter Pills Bar: All (60) -> Dark (10) -> Light (50) -> 2 Dark Groups -> 10 Light Categories
+        Categories.Add(new ThemeCategoryInfo
+        {
+            Id = "all",
+            Board = $"{Themes.Count} TEMA",
+            Title = $"Tüm Temalar Koleksiyonu ({darkCount} Koyu + {lightCount} Açık Tema)",
+            ShortPillLabel = $"Tümü ({Themes.Count})",
+            Description = "60–30–10 renk hiyerarşisi ve WCAG 2.1 AA kontrast kurallarıyla tüm koyu ve açık temalar",
+            Count = Themes.Count,
+            IsSelected = true
+        });
+
+        Categories.Add(new ThemeCategoryInfo
+        {
+            Id = "all-dark",
+            Board = $"{darkCount} KOYU",
+            Title = "Koyu Temalar Koleksiyonu (Soft & Siber OLED)",
+            ShortPillLabel = $"Koyu Temalar ({darkCount})",
+            Description = "Gece kullanımı, OLED kontrastı ve masaüstü duvar kağıdı senkronizasyonu için tasarlanmış koyu paletler",
+            Count = darkCount
+        });
+
+        Categories.Add(new ThemeCategoryInfo
+        {
+            Id = "all-light",
+            Board = $"{lightCount} AÇIK",
+            Title = "Açık Temalar Koleksiyonu (10 Kategori / 50 Palet)",
+            ShortPillLabel = $"Açık Temalar ({lightCount})",
+            Description = "60–30–10 renk dağılımı ve WCAG 2.1 AA erişilebilirlik standartlarına göre tasarlanmış 50 açık tema",
+            Count = lightCount
+        });
+
+        Categories.Add(new ThemeCategoryInfo
+        {
+            Id = "dark-soft",
+            Board = "KOYU 01/02",
+            Title = "Koyu Soft Harmoniler",
+            ShortPillLabel = "Koyu · Soft",
+            Description = "Göz yormayan dengeli gece mavisi, lavanta, çam yeşili ve okyanus antrasit koyu temaları",
+            Count = darkSoftThemes.Count
+        });
+
+        Categories.Add(new ThemeCategoryInfo
+        {
+            Id = "dark-vibrant",
+            Board = "KOYU 02/02",
+            Title = "Koyu Siber & Belirgin",
+            ShortPillLabel = "Koyu · Belirgin",
+            Description = "OLED karbon siyah, dinamik duvar kağıdı uyumu, siber zümrüt, yakut ve kraliyet altını",
+            Count = darkVibrantThemes.Count
+        });
+
+        Categories.AddRange(lightCategories);
+    }
+
+    private static string ShortenCategoryTitle(string title) => title switch
+    {
+        var s when s.Contains("Monokromatik Mavi") => "Mavi Harmoni",
+        var s when s.Contains("Monokromatik Yeşil") => "Yeşil & Sağlık",
+        var s when s.Contains("Analog Serin") => "Analog Serin",
+        var s when s.Contains("Analog Sıcak") => "Analog Sıcak",
+        var s when s.Contains("Bölünmüş") => "Tamamlayıcı",
+        var s when s.Contains("Nötr & Gölge") => "Nötr & Gölge",
+        var s when s.Contains("Doğal Toprak") => "Doğal Toprak",
+        var s when s.Contains("Pastel") => "Pastel & Nötr",
+        var s when s.Contains("Mücevher") => "Mücevher Vurgu",
+        var s when s.Contains("Modern") => "Modern WCAG",
+        _ => title
+    };
+
+    private static string GetStr(JsonElement el, string prop, string fallback) =>
+        el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
+            ? v.GetString()!.Trim()
+            : fallback;
+
     public static string NormalizeThemeId(string? id)
     {
-        if (string.IsNullOrWhiteSpace(id)) return Themes[0].Id;
-        if (LegacyIdMap.TryGetValue(id, out var mapped)) return mapped;
-        return Themes.Any(t => t.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ? id : Themes[0].Id;
+        if (string.IsNullOrWhiteSpace(id)) return DefaultThemeId;
+        if (LegacyIdMap.TryGetValue(id, out var mapped)) id = mapped;
+        var match = Themes.FirstOrDefault(t => t.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+        return match?.Id ?? DefaultThemeId;
     }
 
     public static string NormalizeTitleBarMode(string? mode) => mode switch
@@ -273,9 +448,8 @@ public static class ThemeService
 
     public static MediaColor ApplyTheme(Window window, string? themeId, string? titleBarStyle)
     {
-        var normId = NormalizeThemeId(themeId);
+        var selectedRef = GetTheme(themeId);
         var normMode = NormalizeTitleBarMode(titleBarStyle);
-        var selectedRef = GetTheme(normId);
 
         foreach (var t in Themes)
             t.IsActive = t.Id.Equals(selectedRef.Id, StringComparison.OrdinalIgnoreCase);
@@ -283,154 +457,221 @@ public static class ThemeService
         bool hasWp = TryExtractWallpaperHue(out double wpHue, out double wpSat, out MediaColor wpPreview);
 
         var palette = selectedRef.DynamicWallpaperSync && hasWp
-            ? BuildDynamicWallpaperPalette(wpHue, wpSat)
+            ? BuildDynamicWallpaperPalette(selectedRef, wpHue, wpSat)
             : selectedRef;
 
         var res = System.Windows.Application.Current.Resources;
 
-        res["BgCanvas"] = BrushFromHex(palette.Canvas);
-        res["BgSidebar"] = BrushFromHex(palette.Sidebar);
-        res["BgHeader"] = BrushFromHex(palette.Header);
-        res["BgSurface"] = BrushFromHex(palette.Surface);
-        res["BgElevated"] = BrushFromHex(palette.Elevated);
-        res["BgHover"] = BrushFromHex(palette.Elevated);
-        res["BgAccentSubtle"] = BrushFromHex(palette.AccentSubtleBg);
-        res["BorderAccentSubtle"] = BrushFromHex(palette.AccentSubtleBorder);
-        res["BorderSubtle"] = BrushFromHex(palette.BorderSubtle);
-        res["BorderStrong"] = BrushFromHex(palette.BorderStrong);
-        res["TextPrimary"] = BrushFromHex(palette.TextPrimary);
-        res["TextSecondary"] = BrushFromHex(palette.TextSecondary);
-        res["TextMuted"] = BrushFromHex(palette.TextMuted);
+        var cBase = ParseColor(palette.BgBase);
+        var cSurface = ParseColor(palette.BgSurface);
+        var cCard = ParseColor(palette.CardBg);
+        var cAccPrimary = ParseColor(palette.AccentPrimary);
+        var cAccHover = ParseColor(palette.AccentHover);
+        var cAccBadge = ParseColor(palette.AccentBadge);
+        var cTextPri = ParseColor(palette.TextPrimary);
+        var cTextSec = ParseColor(palette.TextSecondary);
+        var cBorder = ParseColor(palette.Border);
 
-        var acc1 = ParseColor(palette.AccentPrimary);
-        var acc2 = ParseColor(palette.AccentSecondary);
-        res["AccentBlue"] = new SolidColorBrush(acc1);
-        res["AccentCyan"] = new SolidColorBrush(acc1);
-        res["AccentSecondaryBrush"] = new SolidColorBrush(acc2);
-        res["AccentGreen"] = BrushFromHex(palette.Success);
-        res["AccentAmber"] = BrushFromHex(palette.Warning);
-        res["AccentRed"] = BrushFromHex(palette.Danger);
+        // 1. 60-30-10 Token Role Mapping (Works seamlessly for BOTH Dark & Light palettes)
+        // 60% Dominant Base
+        res["BgCanvas"] = new SolidColorBrush(cBase);
 
-        // Determine high-contrast foreground text on AccentPrimary buttons
-        double accLum = (0.299 * acc1.R + 0.587 * acc1.G + 0.114 * acc1.B) / 255.0;
-        res["OnAccentText"] = new SolidColorBrush(accLum > 0.64
-            ? MediaColor.FromRgb(10, 16, 29)
-            : MediaColor.FromRgb(255, 255, 255));
+        // 30% Secondary Surface (Sidebar, Top Bar, Hero Scan Panel, Passive State Backgrounds)
+        res["BgSidebar"] = new SolidColorBrush(cSurface);
+        res["BgHeader"] = new SolidColorBrush(cSurface);
+        res["BgElevated"] = new SolidColorBrush(palette.IsLight ? cSurface : Blend(cCard, cSurface, 0.35));
+        res["BgHover"] = new SolidColorBrush(Blend(cSurface, cAccPrimary, palette.IsLight ? 0.08 : 0.16));
+        res["HeroStartColor"] = Blend(cSurface, cAccPrimary, palette.IsLight ? 0.06 : 0.14);
+        res["HeroEndColor"] = cSurface;
 
-        var ctaGrad = new LinearGradientBrush(acc1, acc2, new System.Windows.Point(0, 0), new System.Windows.Point(1, 0.8));
-        ctaGrad.Freeze();
-        res["CtaGradientBrush"] = ctaGrad;
+        // Elevated Cards & Modal Windows
+        res["BgSurface"] = new SolidColorBrush(cCard);
+        res["BgModal"] = new SolidColorBrush(cCard);
 
-        res["Aurora1Brush"] = BrushFromHex(palette.Aurora1);
-        res["Aurora2Brush"] = BrushFromHex(palette.Aurora2);
-        res["Aurora3Brush"] = BrushFromHex(palette.Aurora3);
+        // 10% Primary Accent, Hover & Secondary Badge
+        res["AccentBlue"] = new SolidColorBrush(cAccPrimary);
+        res["AccentCyan"] = new SolidColorBrush(cAccPrimary);
+        res["AccentHoverBrush"] = new SolidColorBrush(cAccHover);
+        res["AccentBadgeBrush"] = new SolidColorBrush(cAccBadge);
+        res["AccentSecondaryBrush"] = new SolidColorBrush(cAccBadge);
 
-        res["HeroStartColor"] = ParseColor(palette.HeroStart);
-        res["HeroEndColor"] = ParseColor(palette.HeroEnd);
+        var ctaBrush = new LinearGradientBrush(
+            cAccPrimary,
+            palette.IsLight ? cAccPrimary : Blend(cAccPrimary, cAccHover, 0.35),
+            new System.Windows.Point(0, 0),
+            new System.Windows.Point(1, 0));
+        ctaBrush.Freeze();
+        res["CtaGradientBrush"] = ctaBrush;
 
-        // Theme-aware warning / trust banners (guaranteed crisp readability in Light & Dark modes)
+        // Active menu / subtle accent surfaces & borders
+        res["BgAccentSubtle"] = new SolidColorBrush(Blend(cCard, cAccPrimary, palette.IsLight ? 0.11 : 0.20));
+        res["BorderAccentSubtle"] = new SolidColorBrush(Blend(cBorder, cAccPrimary, palette.IsLight ? 0.42 : 0.55));
+
+        // 1px Soft Borders & Stronger Hover Borders
+        res["BorderSubtle"] = new SolidColorBrush(cBorder);
+        res["BorderStrong"] = new SolidColorBrush(Blend(cBorder, cTextSec, palette.IsLight ? 0.28 : 0.35));
+
+        // WCAG AA Typography & Contrast-Checked Button/Badge Text
+        res["TextPrimary"] = new SolidColorBrush(cTextPri);
+        res["TextSecondary"] = new SolidColorBrush(cTextSec);
+        res["TextMuted"] = new SolidColorBrush(Blend(cTextSec, cBase, 0.24));
+        res["OnAccentText"] = new SolidColorBrush(GetContrastingTextColor(cAccPrimary));
+        res["OnBadgeText"] = new SolidColorBrush(GetContrastingTextColor(cAccBadge));
+
+        // Subtle ambient aurora harmonized with theme tokens
+        res["Aurora1Brush"] = new SolidColorBrush(cAccPrimary);
+        res["Aurora2Brush"] = new SolidColorBrush(cAccBadge);
+        res["Aurora3Brush"] = new SolidColorBrush(cSurface);
+
+        // 2. Fixed Semantic Status Colors (Unified semantic hues across all themes; surface-aware banner tints)
+        res["AccentGreen"] = BrushFromHex(SemanticSuccess);
+        res["AccentAmber"] = BrushFromHex(SemanticWarning);
+        res["AccentRed"] = BrushFromHex(SemanticDanger);
+
         if (palette.IsLight)
         {
-            res["WarnBannerBg"] = BrushFromHex("#FEF3C7");
-            res["WarnBannerBorder"] = BrushFromHex("#F59E0B");
-            res["WarnBannerText"] = BrushFromHex("#92400E");
-            res["TrustBannerBg"] = BrushFromHex("#DCFCE7");
-            res["TrustBannerBorder"] = BrushFromHex("#10B981");
-            res["TrustBannerText"] = BrushFromHex("#065F46");
-            res["ModalScrimBrush"] = BrushFromHex("#780F172A");
+            res["TrustBannerBg"] = BrushFromHex(SemanticSuccessBg);
+            res["TrustBannerBorder"] = BrushFromHex(SemanticSuccess);
+            res["TrustBannerText"] = BrushFromHex(SemanticSuccessText);
+
+            res["WarnBannerBg"] = BrushFromHex(SemanticWarningBg);
+            res["WarnBannerBorder"] = BrushFromHex(SemanticWarning);
+            res["WarnBannerText"] = BrushFromHex(SemanticWarningText);
+
+            res["DangerBannerBg"] = BrushFromHex(SemanticDangerBg);
+            res["DangerBannerBorder"] = BrushFromHex(SemanticDanger);
+            res["DangerBannerText"] = BrushFromHex(SemanticDangerText);
+
+            res["ModalScrimBrush"] = BrushFromHex("#660F172A");
         }
         else
         {
-            res["WarnBannerBg"] = BrushFromHex("#26F59E0B");
-            res["WarnBannerBorder"] = BrushFromHex("#66F59E0B");
-            res["WarnBannerText"] = BrushFromHex("#FDE68A");
-            res["TrustBannerBg"] = BrushFromHex("#1F10B981");
-            res["TrustBannerBorder"] = BrushFromHex("#5510B981");
+            res["TrustBannerBg"] = new SolidColorBrush(Blend(cCard, ParseColor(SemanticSuccess), 0.16));
+            res["TrustBannerBorder"] = BrushFromHex(SemanticSuccess);
             res["TrustBannerText"] = BrushFromHex("#6EE7B7");
-            res["ModalScrimBrush"] = BrushFromHex("#AA030712");
+
+            res["WarnBannerBg"] = new SolidColorBrush(Blend(cCard, ParseColor(SemanticWarning), 0.18));
+            res["WarnBannerBorder"] = BrushFromHex(SemanticWarning);
+            res["WarnBannerText"] = BrushFromHex("#FCD34D");
+
+            res["DangerBannerBg"] = new SolidColorBrush(Blend(cCard, ParseColor(SemanticDanger), 0.18));
+            res["DangerBannerBorder"] = BrushFromHex(SemanticDanger);
+            res["DangerBannerText"] = BrushFromHex("#FCA5A5");
+
+            res["ModalScrimBrush"] = BrushFromHex("#9904070E");
         }
 
-        // Custom Frameless TitleBar Tint (design-tokens.json: 0.14 soft, 0.32 vivid, 1.0 theme-match)
-        var titleBarColor = ComputeFramelessTitleBarColor(palette, normMode, hasWp, wpHue, wpSat);
+        // Top Bar background
+        var titleBarColor = ComputeFramelessTitleBarColor(cSurface, palette.IsLight, normMode, hasWp, wpHue, wpSat);
         res["BgTitleBar"] = new SolidColorBrush(titleBarColor);
 
-        ApplyDwmBackdropAndTitleBar(window, palette, normMode, titleBarColor);
-        return hasWp ? wpPreview : acc1;
+        ApplyDwmBackdropAndTitleBar(window, palette.IsLight, normMode, titleBarColor, cBorder);
+        return hasWp ? wpPreview : cAccPrimary;
+    }
+
+    private static AppThemePalette BuildDynamicWallpaperPalette(AppThemePalette template, double hue, double sat)
+    {
+        double s = Math.Clamp(sat, 0.45, 0.85);
+        double secHue = (hue + 38.0) % 360.0;
+        return new AppThemePalette
+        {
+            Id = template.Id,
+            DisplayName = template.DisplayName,
+            CategoryId = template.CategoryId,
+            CategoryBoard = template.CategoryBoard,
+            CategoryTitle = template.CategoryTitle,
+            Subtitle = template.Subtitle,
+            IsLight = false,
+            DynamicWallpaperSync = true,
+            BgBase = HexFromHsl(hue, 0.34, 0.06),
+            BgSurface = HexFromHsl(hue, 0.36, 0.09),
+            CardBg = HexFromHsl(hue, 0.35, 0.13),
+            AccentPrimary = HexFromHsl(hue, Math.Max(0.68, s), 0.58),
+            AccentHover = HexFromHsl(hue, Math.Max(0.68, s), 0.48),
+            AccentBadge = HexFromHsl(secHue, Math.Max(0.62, s), 0.56),
+            TextPrimary = "#F8FAFC",
+            TextSecondary = HexFromHsl(hue, 0.18, 0.68),
+            Border = HexFromHsl(hue, 0.30, 0.22)
+        };
+    }
+
+    public static string GetContrastingTextHex(string bgHex)
+    {
+        try
+        {
+            var c = ParseColor(bgHex);
+            return GetRelativeLuminance(c) > 0.40 ? "#09111E" : "#FFFFFF";
+        }
+        catch
+        {
+            return "#FFFFFF";
+        }
+    }
+
+    private static MediaColor GetContrastingTextColor(MediaColor bg) =>
+        GetRelativeLuminance(bg) > 0.40
+            ? MediaColor.FromRgb(9, 17, 30)
+            : MediaColor.FromRgb(255, 255, 255);
+
+    private static double GetRelativeLuminance(MediaColor c)
+    {
+        static double Chan(byte v)
+        {
+            double s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Chan(c.R) + 0.7152 * Chan(c.G) + 0.0722 * Chan(c.B);
+    }
+
+    private static MediaColor Blend(MediaColor a, MediaColor b, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        byte r = (byte)Math.Clamp((int)Math.Round(a.R * (1 - t) + b.R * t), 0, 255);
+        byte g = (byte)Math.Clamp((int)Math.Round(a.G * (1 - t) + b.G * t), 0, 255);
+        byte bl = (byte)Math.Clamp((int)Math.Round(a.B * (1 - t) + b.B * t), 0, 255);
+        return MediaColor.FromRgb(r, g, bl);
     }
 
     private static MediaColor ComputeFramelessTitleBarColor(
-        AppThemePalette palette,
+        MediaColor bgSurface,
+        bool isLight,
         string normMode,
         bool hasWallpaper,
         double wpHue,
         double wpSat)
     {
-        var baseHeader = ParseColor(palette.Header);
         if (normMode == "theme-match" || !hasWallpaper)
-            return baseHeader;
+            return bgSurface;
 
-        double tintOpacity = normMode == "wallpaper-vivid" ? 0.32 : 0.14;
-        var wpTone = ColorFromHsl(wpHue, Math.Clamp(wpSat, 0.35, 0.80), palette.IsLight ? 0.62 : 0.44);
-
-        byte r = (byte)Math.Clamp((int)Math.Round(baseHeader.R * (1 - tintOpacity) + wpTone.R * tintOpacity), 0, 255);
-        byte g = (byte)Math.Clamp((int)Math.Round(baseHeader.G * (1 - tintOpacity) + wpTone.G * tintOpacity), 0, 255);
-        byte b = (byte)Math.Clamp((int)Math.Round(baseHeader.B * (1 - tintOpacity) + wpTone.B * tintOpacity), 0, 255);
-        return MediaColor.FromArgb(240, r, g, b);
-    }
-
-    private static AppThemePalette BuildDynamicWallpaperPalette(double h, double s)
-    {
-        double sSurf = Math.Clamp(s * 0.38, 0.10, 0.28);
-        double sAcc = Math.Clamp(Math.Max(s, 0.68), 0.58, 0.88);
-        double h2 = (h + 38.0) % 360.0;
-
-        return new AppThemePalette
+        if (isLight)
         {
-            Id = "duvar-kagidi-dinamik",
-            DisplayName = "Duvar Kağıdı Dinamik",
-            Subtitle = "Masaüstü duvar kağıdınızdan taranıp otomatik uyumlanır",
-            Group = "Belirgin",
-            IsLight = false,
-            DynamicWallpaperSync = true,
-            Canvas = HexFromHsl(h, sSurf, 0.06),
-            Sidebar = HexFromHsl(h, sSurf, 0.08),
-            Header = HexFromHsl(h, sSurf, 0.07),
-            Surface = HexFromHsl(h, sSurf, 0.11),
-            Elevated = HexFromHsl(h, sSurf, 0.15),
-            HeroStart = HexFromHsl(h, Math.Clamp(sAcc * 0.55, 0.22, 0.48), 0.16),
-            HeroEnd = HexFromHsl(h, sSurf, 0.09),
-            AccentSubtleBg = HexFromHsl(h, Math.Clamp(sAcc * 0.5, 0.2, 0.42), 0.17),
-            AccentSubtleBorder = HexFromHsl(h, sAcc * 0.72, 0.36),
-            BorderSubtle = "#22FFFFFF",
-            BorderStrong = HexFromHsl(h, sAcc * 0.65, 0.38),
-            TextPrimary = "#F8FAFC",
-            TextSecondary = "#94A3B8",
-            TextMuted = "#64748B",
-            AccentPrimary = HexFromHsl(h, sAcc, 0.58),
-            AccentSecondary = HexFromHsl(h2, sAcc, 0.56),
-            Success = "#10B981",
-            Warning = "#F59E0B",
-            Danger = "#EF4444",
-            Aurora1 = HexFromHsl(h, sAcc, 0.52),
-            Aurora2 = HexFromHsl(h2, sAcc, 0.50),
-            Aurora3 = HexFromHsl((h + 320.0) % 360.0, sAcc, 0.48)
-        };
+            double tintOpacity = normMode == "wallpaper-vivid" ? 0.20 : 0.08;
+            var wpTone = ColorFromHsl(wpHue, Math.Clamp(wpSat, 0.30, 0.72), 0.78);
+            return Blend(bgSurface, wpTone, tintOpacity);
+        }
+        else
+        {
+            double tintOpacity = normMode == "wallpaper-vivid" ? 0.34 : 0.16;
+            var wpTone = ColorFromHsl(wpHue, Math.Clamp(wpSat, 0.38, 0.78), 0.22);
+            return Blend(bgSurface, wpTone, tintOpacity);
+        }
     }
 
     private static void ApplyDwmBackdropAndTitleBar(
         Window window,
-        AppThemePalette palette,
+        bool isLight,
         string normMode,
-        MediaColor captionColor)
+        MediaColor captionColor,
+        MediaColor borderColor)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        int darkMode = palette.IsLight ? 0 : 1;
+        int darkMode = isLight ? 0 : 1;
         int roundPref = DWMWCP_ROUND;
         int backdrop = normMode == "wallpaper-vivid" ? DWMSBT_TRANSIENTWINDOW : DWMSBT_MAINWINDOW;
         int captionRef = ToColorRef(captionColor);
-        int borderRef = ToColorRef(ParseColor(palette.IsLight ? "#D6DFEC" : "#1E293B"));
+        int borderRef = ToColorRef(borderColor);
 
         try
         {
@@ -445,9 +686,9 @@ public static class ThemeService
 
     public static bool TryExtractWallpaperHue(out double dominantHue, out double dominantSat, out MediaColor previewColor)
     {
-        dominantHue = 205;
-        dominantSat = 0.65;
-        previewColor = MediaColor.FromRgb(56, 189, 248);
+        dominantHue = 215;
+        dominantSat = 0.60;
+        previewColor = MediaColor.FromRgb(29, 78, 216);
 
         try
         {
@@ -508,16 +749,14 @@ public static class ThemeService
             if (chromaticPixels < 35)
             {
                 dominantHue = 215;
-                dominantSat = 0.10;
-                previewColor = ColorFromHsl(215, 0.14, 0.48);
+                dominantSat = 0.12;
+                previewColor = ColorFromHsl(215, 0.16, 0.46);
                 return true;
             }
 
             int bestBin = 0;
             for (int i = 1; i < bins; i++)
-            {
                 if (binWeight[i] > binWeight[bestBin]) bestBin = i;
-            }
 
             double wTot = binWeight[bestBin];
             double avgRad = Math.Atan2(binHueSin[bestBin] / wTot, binHueCos[bestBin] / wTot);
@@ -525,8 +764,8 @@ public static class ThemeService
             if (deg < 0) deg += 360.0;
 
             dominantHue = deg;
-            dominantSat = Math.Clamp(binSatSum[bestBin] / wTot, 0.20, 0.88);
-            previewColor = ColorFromHsl(dominantHue, Math.Clamp(dominantSat, 0.50, 0.82), 0.54);
+            dominantSat = Math.Clamp(binSatSum[bestBin] / wTot, 0.20, 0.85);
+            previewColor = ColorFromHsl(dominantHue, Math.Clamp(dominantSat, 0.50, 0.80), 0.50);
             return true;
         }
         catch
@@ -542,12 +781,7 @@ public static class ThemeService
         double min = Math.Min(r, Math.Min(g, b));
         l = (max + min) / 2.0;
 
-        if (Math.Abs(max - min) < 0.0001)
-        {
-            h = 0;
-            s = 0;
-            return;
-        }
+        if (Math.Abs(max - min) < 0.0001) { h = 0; s = 0; return; }
 
         double d = max - min;
         s = l > 0.5 ? d / (2.0 - max - min) : d / (max + min);

@@ -270,7 +270,21 @@ public class SystemInspectorService(AuditLogService audit)
             o.BatteryStatus = $"%{pct} ({plugged})";
         }
 
-        // 10. Build Instant Per-Component Health % Items
+        // 10. Instant baseline S.M.A.R.T. rows from fixed DiskVolumes (enriched asynchronously by WMI StorageReliabilityCounter)
+        foreach (var vol in o.DiskVolumes)
+        {
+            o.SmartDrives.Add(new SmartDriveInfo
+            {
+                DriveName = $"Sistem Diski ({vol.DriveLetter} {vol.Label})".Trim(),
+                MediaType = "SSD / NVMe",
+                BusType = vol.FileSystem,
+                CapacityGb = vol.TotalGb,
+                HealthStatus = vol.UsedPercent >= 95 ? "Alan Düşük" : "Sağlıklı",
+                RemainingLifePercent = vol.UsedPercent >= 95 ? 88 : 100
+            });
+        }
+
+        // 11. Build Instant Per-Component Health % Items
         RebuildHealthItems(o, smartDiskItems: null, batteryHealthPct: null, batteryDiag: null);
         return o;
     }
@@ -294,39 +308,74 @@ $audio = @(Get-CimInstance Win32_SoundDevice)
 $physDisks = @(Get-PhysicalDisk)
 
 $disksOut = @()
+$smartOut = @()
 foreach ($pd in $physDisks) {
     $dh = 100
     $notes = @()
-    $media = if ($pd.MediaType -and $pd.MediaType -ne 'Unspecified') { $pd.MediaType } else { 'Disk' }
+    $media = if ($pd.MediaType -and $pd.MediaType -ne 'Unspecified') { $pd.MediaType } else { 'SSD' }
     $gb = [math]::Round($pd.Size / 1GB, 0)
-    if ($pd.HealthStatus -eq 'Unhealthy') { $dh -= 55; $notes += 'SMART: Sağlıksız' }
-    elseif ($pd.HealthStatus -eq 'Warning') { $dh -= 25; $notes += 'SMART: Uyarı' }
+    $hLabel = 'Sağlıklı'
+    if ($pd.HealthStatus -eq 'Unhealthy') { $dh -= 55; $notes += 'SMART: Sağlıksız'; $hLabel = 'Riskli' }
+    elseif ($pd.HealthStatus -eq 'Warning') { $dh -= 25; $notes += 'SMART: Uyarı'; $hLabel = 'Uyarı' }
     else { $notes += 'SMART: Sağlıklı' }
     $tempStr = '-'
+    $tempVal = 0
+    $wearVal = 0
+    $pohVal = 0
+    $errVal = 0
     try {
         $rel = $pd | Get-StorageReliabilityCounter
         if ($rel) {
-            if ($rel.Wear -ne $null -and $rel.Wear -gt 0) {
-                $dh = [math]::Min($dh, [math]::Max(5, 100 - [int]$rel.Wear))
-                $notes += ""Yıpranma: %$($rel.Wear)""
+            if ($rel.Wear -ne $null -and $rel.Wear -ge 0) {
+                $wearVal = [int]$rel.Wear
+                if ($wearVal -gt 0) {
+                    $dh = [math]::Min($dh, [math]::Max(5, 100 - $wearVal))
+                    $notes += ""Yıpranma: %$wearVal""
+                }
             }
             if ($rel.Temperature -ne $null -and $rel.Temperature -gt 0) {
-                $tempStr = ""$($rel.Temperature)°C""
+                $tempVal = [int]$rel.Temperature
+                $tempStr = ""$($tempVal)°C""
                 $notes += ""Sıcaklık: $tempStr""
             }
+            if ($rel.PowerOnHours -ne $null) { $pohVal = [int]$rel.PowerOnHours }
+            if ($rel.ReadErrorsTotal -ne $null) { $errVal += [long]$rel.ReadErrorsTotal }
+            if ($rel.WriteErrorsTotal -ne $null) { $errVal += [long]$rel.WriteErrorsTotal }
         }
     } catch {}
+    $fwStr = if ($pd.FirmwareVersion) { ""$($pd.FirmwareVersion)"" } else { '-' }
+    $busStr = if ($pd.BusType) { ""$($pd.BusType)"" } else { 'NVMe/SATA' }
+    $smartOut += [ordered]@{
+        DriveName = ""$($pd.FriendlyName)""
+        MediaType = ""$media""
+        BusType = $busStr
+        CapacityGb = $gb
+        HealthStatus = $hLabel
+        RemainingLifePercent = [math]::Max(5, [math]::Min(100, 100 - $wearVal))
+        TemperatureC = $tempVal
+        PowerOnHours = $pohVal
+        ReadWriteErrors = $errVal
+        FirmwareVersion = $fwStr
+    }
     $disksOut += [ordered]@{
         Category = ""Depolama ($media)""
         Brand = if ($pd.Manufacturer) { $pd.Manufacturer.Trim() } else { ($pd.FriendlyName -split ' ')[0] }
         Name = ""$($pd.FriendlyName) ($gb GB)""
         TemperatureText = $tempStr
-        DriverVersionText = if ($pd.FirmwareVersion) { ""FW $($pd.FirmwareVersion)"" } else { $pd.BusType }
-        Details = ""$($pd.BusType) | "" + ($notes -join ' • ')
+        DriverVersionText = if ($pd.FirmwareVersion) { ""FW $($pd.FirmwareVersion)"" } else { $busStr }
+        Details = ""$busStr | "" + ($notes -join ' • ')
         Status = if ($pd.HealthStatus) { $pd.HealthStatus } else { 'Healthy' }
         HealthPercent = [math]::Max(5, [math]::Min(100, $dh))
     }
 }
+
+$cpuTempC = 0
+try {
+    $tz = Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($tz -and $tz.CurrentTemperature -gt 2732) {
+        $cpuTempC = [int][math]::Round(($tz.CurrentTemperature / 10.0) - 273.15)
+    }
+} catch {}
 
 $batPct = $null
 $batDiag = ''
@@ -351,6 +400,8 @@ try {
         ""$gb GB $spd $mfg"".Trim()
     })
     Disks = @($disksOut)
+    SmartDrives = @($smartOut)
+    CpuTempC = $cpuTempC
     Audio = @($audio | ForEach-Object {
         [ordered]@{
             Category = 'Ses Aygıtı'
@@ -384,6 +435,34 @@ try {
 
                 var disks = GetComponentList(root, "Disks");
                 if (disks.Count > 0) overview.Disks = disks;
+
+                if (root.TryGetProperty("CpuTempC", out var ctEl) && ctEl.TryGetInt32(out var cpuT) && cpuT is > 15 and < 115)
+                    overview.CpuThermalZoneTempC = cpuT;
+
+                if (root.TryGetProperty("SmartDrives", out var smArr) && smArr.ValueKind == JsonValueKind.Array)
+                {
+                    var parsedSmart = new List<SmartDriveInfo>();
+                    foreach (var item in smArr.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object) continue;
+                        var tVal = GetInt(item, "TemperatureC");
+                        var poh = GetInt(item, "PowerOnHours");
+                        parsedSmart.Add(new SmartDriveInfo
+                        {
+                            DriveName = GetStr(item, "DriveName"),
+                            MediaType = GetStr(item, "MediaType", "SSD"),
+                            BusType = GetStr(item, "BusType", "NVMe"),
+                            CapacityGb = item.TryGetProperty("CapacityGb", out var cg) && cg.TryGetDouble(out var cap) ? cap : 0,
+                            HealthStatus = GetStr(item, "HealthStatus", "Sağlıklı"),
+                            RemainingLifePercent = Math.Clamp(GetInt(item, "RemainingLifePercent"), 5, 100),
+                            TemperatureC = tVal > 0 ? tVal : null,
+                            PowerOnHours = poh > 0 ? poh : null,
+                            ReadWriteErrors = item.TryGetProperty("ReadWriteErrors", out var rw) && rw.TryGetInt64(out var errs) ? errs : 0,
+                            FirmwareVersion = GetStr(item, "FirmwareVersion")
+                        });
+                    }
+                    if (parsedSmart.Count > 0) overview.SmartDrives = parsedSmart;
+                }
 
                 var audio = GetComponentList(root, "Audio");
                 if (audio.Count > 0) overview.AudioDevices = audio;

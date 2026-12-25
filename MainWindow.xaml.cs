@@ -43,6 +43,11 @@ public partial class MainWindow : Window
     private List<DriverStorePackage> _allStorePackages = [];
     private List<GameRuntimeItem> _gameRuntimes = [];
     private List<ActiveNetworkConnection> _allNetworkConnections = [];
+    private List<ProcessUsageItem> _cryptoAnomalies = [];
+    private List<DriverLeftoverItem> _driverLeftovers = [];
+    private List<RegistryIssueItem> _registryIssues = [];
+    private readonly List<TroubleshootScenario> _troubleshootScenarios = MaintenanceToolsService.BuildTroubleshootScenarios();
+    private int? _lastGpuTempC;
 
     private readonly Queue<int> _cpuHistory = new();
     private readonly Queue<int> _ramHistory = new();
@@ -60,12 +65,14 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<SecurityFinding> _securityFindings = [];
     private readonly ObservableCollection<ActiveNetworkConnection> _networkConnections = [];
     private readonly ObservableCollection<AuditLogEntry> _visibleAuditEntries = [];
+    private readonly ObservableCollection<CriticalAlertItem> _criticalAlerts = [];
 
     private string _updateCategoryFilter = "All";
     private string _driverStatusFilter = "All";
     private string _storeStatusFilter = "All";
     private string _tcpRiskFilter = "All";
     private string _auditCategoryFilter = "All";
+    private string _selectedThemeCategory = "all";
 
     private TaskCompletionSource<bool>? _modalTcs;
     private ActiveNetworkConnection? _inspectedSocket;
@@ -93,7 +100,14 @@ public partial class MainWindow : Window
         _appUpdater = new AppUpdaterService(_audit);
         _settings = _settingsService.Load();
 
-        // Normalize legacy v4/v5 theme & title bar IDs into v7.0 design-tokens IDs seamlessly
+        // Initialize 50 Light Themes Engine with default 'nordic-cobalt' on first migration, and persist user choice thereafter
+        if (!_settings.LightThemeEngineInitialized)
+        {
+            _settings.ThemeId = ThemeService.DefaultThemeId;
+            _settings.TitleBarStyle = "theme-match";
+            _settings.LightThemeEngineInitialized = true;
+            _settingsService.Save(_settings);
+        }
         _settings.ThemeId = ThemeService.NormalizeThemeId(_settings.ThemeId);
         _settings.TitleBarStyle = ThemeService.NormalizeTitleBarMode(_settings.TitleBarStyle);
 
@@ -103,13 +117,15 @@ public partial class MainWindow : Window
         SecurityFindingsGrid.ItemsSource = _securityFindings;
         NetworkConnectionsGrid.ItemsSource = _networkConnections;
         AuditLogGrid.ItemsSource = _visibleAuditEntries;
+        CriticalAlertsList.ItemsSource = _criticalAlerts;
+        TroubleshootItemsControl.ItemsSource = _troubleshootScenarios;
         VaultPathText.Text = $"Yedekleme Kasası Konumu: {_vaultService.VaultRootPath}";
 
         _audit.Entries.CollectionChanged += AuditEntries_CollectionChanged;
         ApplyAuditFilter();
 
-        SoftThemesControl.ItemsSource = ThemeService.Themes.Where(t => t.Group == "Soft").ToList();
-        VibrantThemesControl.ItemsSource = ThemeService.Themes.Where(t => t.Group == "Belirgin").ToList();
+        ThemeCategoriesControl.ItemsSource = ThemeService.Categories;
+        ApplyThemeCatalogFilter();
 
         LoadSettingsIntoUi();
         LoadBackupsIntoUi();
@@ -250,8 +266,11 @@ public partial class MainWindow : Window
 
     private void ModalCancel_Click(object sender, RoutedEventArgs e) => CloseGlassModal(false);
 
-    private void ShowToast(string title, string message, string kind = "info")
+    private void ShowToast(string title, string message, string kind = "info", bool isBackground = false)
     {
+        if (_settings.DoNotDisturbMode && isBackground && kind != "danger")
+            return;
+
         Dispatcher.InvokeAsync(async () =>
         {
             while (ToastHostPanel.Children.Count >= 3)
@@ -319,7 +338,7 @@ public partial class MainWindow : Window
 
             var card = new Border
             {
-                Background = ResBrush("BgSidebar"),
+                Background = ResBrush("BgModal"),
                 BorderBrush = accentBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(13),
@@ -412,7 +431,7 @@ public partial class MainWindow : Window
         {
             Icon = trayIco,
             Visible = true,
-            Text = "AegisCore Pro v4.5.0 — Sistem, Sürücü & Sızma Kalkanı"
+            Text = "AegisCore Pro v4.6.0 — Sistem, Sürücü & Sızma Kalkanı"
         };
 
         var menu = new Forms.ContextMenuStrip();
@@ -458,11 +477,14 @@ public partial class MainWindow : Window
         {
             e.Cancel = true;
             Hide();
-            _trayIcon?.ShowBalloonTip(
-                3000,
-                "AegisCore Pro v4.5.0 Arka Planda Koruyor",
-                "WHQL sürücü güncellemeleri ve sızma kalkanı düzenli olarak izlenmeye devam edecek.",
-                Forms.ToolTipIcon.Info);
+            if (!_settings.DoNotDisturbMode)
+            {
+                _trayIcon?.ShowBalloonTip(
+                    3000,
+                    "AegisCore Pro v4.6.0 Arka Planda Koruyor",
+                    "WHQL sürücü güncellemeleri ve sızma kalkanı düzenli olarak izlenmeye devam edecek.",
+                    Forms.ToolTipIcon.Info);
+            }
             return;
         }
 
@@ -541,6 +563,7 @@ public partial class MainWindow : Window
                         var gpu = await _toolsService.SampleNvidiaGpuAsync();
                         if (gpu != null)
                         {
+                            _lastGpuTempC = gpu.TempC;
                             LiveGpuTempText.Text = $"NVIDIA GPU: {gpu.TempC}°C  •  Yük: %{gpu.UtilizationPercent}";
                             LiveGpuTempText.Foreground = gpu.TempC >= 85
                                 ? ResBrush("AccentRed")
@@ -556,10 +579,13 @@ public partial class MainWindow : Window
                         }
                         else
                         {
+                            _lastGpuTempC = null;
                             LiveGpuTempText.Text = "Ağ Trafiği Canlı İzleniyor";
                             LiveGpuTempText.Foreground = ResBrush("TextPrimary");
                             LiveGpuSubText.Text = "Harici NVIDIA sensörü uyku modunda veya algılanmadı";
                         }
+
+                        await RefreshCryptoAnomaliesAndThermalUiAsync();
                     }
                 }
 
@@ -716,7 +742,12 @@ public partial class MainWindow : Window
 
             var hasCritUpdates = _allUpdates.Any(u => u.IsCritical);
             var shouldNotify = _settings.NotifyOnlyCritical ? hasCritUpdates : (_allUpdates.Count > 0 || oldCount > 0);
-            if (isBackground && _settings.NotifyOnUpdates && shouldNotify)
+            await RefreshCryptoAnomaliesAndThermalUiAsync();
+            _driverLeftovers = await _toolsService.ScanDriverLeftoversAsync(_allStorePackages);
+            DriverLeftoversGrid.ItemsSource = _driverLeftovers;
+            LeftoversSummaryText.Text = $"Tespit edilen temizlenebilir sürücü kalıntısı / eski paket: {_driverLeftovers.Count} adet (~{_driverLeftovers.Sum(x => x.SizeMb):F1} MB önbellek).";
+
+            if (isBackground && _settings.NotifyOnUpdates && !_settings.DoNotDisturbMode && shouldNotify)
             {
                 _trayIcon?.ShowBalloonTip(
                     5000,
@@ -888,6 +919,8 @@ public partial class MainWindow : Window
         allComponents.AddRange(o.NetworkAdapters);
         allComponents.AddRange(o.AudioDevices);
         HardwareComponentsGrid.ItemsSource = allComponents;
+        SmartDrivesGrid.ItemsSource = o.SmartDrives;
+        UpdateDashThermalAndSmartCard();
     }
 
     // =========================================================================
@@ -1100,14 +1133,24 @@ public partial class MainWindow : Window
 
     private void LoadSettingsIntoUi()
     {
+        ChkGlobalDnd.IsChecked = _settings.DoNotDisturbMode;
+        ChkRuleUnsignedBlock.IsChecked = _settings.RuleBlockUnsignedDrivers;
+        ChkRuleCryptoAlert.IsChecked = _settings.RuleAutoAlertCryptoAnomaly;
+        ChkRuleThermalAlert.IsChecked = _settings.RuleAutoThermalAlert;
+        ChkRuleMandatoryBackup.IsChecked = _settings.RuleMandatoryBackupBeforeChange;
+        ChkRuleHttpsSha256.IsChecked = _settings.RuleEnforceHttpsSha256Defender;
+
         ChkAutoMonitor.IsChecked = _settings.AutoMonitorEnabled;
         ChkMinimizeTray.IsChecked = _settings.MinimizeToTray;
         ChkNotifications.IsChecked = _settings.NotifyOnUpdates;
         ChkNotifyOnlyCritical.IsChecked = _settings.NotifyOnlyCritical;
-        ChkWhqlOnly.IsChecked = _settings.WhqlOnlyMode;
-        ChkAutoBackupBeforeInstall.IsChecked = _settings.AutoBackupBeforeInstall;
+        ChkWhqlOnly.IsChecked = _settings.WhqlOnlyMode || _settings.RuleBlockUnsignedDrivers;
+        ChkAutoBackupBeforeInstall.IsChecked = _settings.AutoBackupBeforeInstall || _settings.RuleMandatoryBackupBeforeChange;
         ChkIncludeApps.IsChecked = _settings.IncludeAppUpdates;
         ChkStartWithWindows.IsChecked = _settings.StartWithWindows;
+
+        if (DriversWhqlBadge != null)
+            DriversWhqlBadge.Text = (_settings.WhqlOnlyMode || _settings.RuleBlockUnsignedDrivers) ? "WHQL Zorunlu ✓" : "Dijital İmzalı ✓";
 
         foreach (ComboBoxItem item in CmbInterval.Items)
         {
@@ -1137,15 +1180,15 @@ public partial class MainWindow : Window
         HeaderTitle.Text = page switch
         {
             "Dashboard" => "Genel Bakış",
-            "Updates" => "Sürücü & Güncelleme Merkezi",
+            "Updates" => "Sürücüler & WHQL Güncelleme Merkezi",
             "Security" => "Sızma & Tehdit Kalkanı",
-            "System" => "Sistem, Model & Donanım Envanteri",
+            "System" => "Donanım Sağlığı, S.M.A.R.T. & Sıcaklık Takibi",
             "Processes" => "Canlı Kaynak & Süreç Monitörü",
-            "Cleanup" => "Eski & Kullanılmayan Sürücü Temizliği",
-            "Vault" => "Yedekleme & Geri Yükleme Kasası",
-            "Tools" => "Bakım & Araçlar",
+            "Cleanup" => "Sürücü Kalıntısı & Eski OEM Temizliği",
+            "Vault" => "Yedekleme & Rollback Kasası",
+            "Tools" => "Optimizasyon, Kayıt Defteri & Bakım Merkezi",
             "Themes" => "Temalar & Görünüm Stüdyosu",
-            "Settings" => "Sürekli İzleme & Güvenlik Denetim Günlüğü",
+            "Settings" => "Yardım, Sorun Giderme Asistanı & Otomatik Kurallar",
             _ => "AegisCore Pro"
         };
 
@@ -1588,7 +1631,7 @@ public partial class MainWindow : Window
         var o = _currentOverview;
         var sb = new StringBuilder();
         sb.AppendLine("============================================================");
-        sb.AppendLine($"  AegisCore Pro v4.5.0 — Sistem & Sürücü Raporu ({DateTime.Now:dd.MM.yyyy HH:mm})");
+        sb.AppendLine($"  AegisCore Pro v4.6.0 — Sistem & Sürücü Raporu ({DateTime.Now:dd.MM.yyyy HH:mm})");
         sb.AppendLine("============================================================");
         sb.AppendLine($"Bilgisayar   : {o.Manufacturer} {o.Model} ({o.ComputerName})");
         sb.AppendLine($"Seri No      : {o.SerialNumber}");
@@ -2726,14 +2769,26 @@ public partial class MainWindow : Window
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
+        _settings.RuleBlockUnsignedDrivers = ChkRuleUnsignedBlock.IsChecked == true;
+        _settings.RuleAutoAlertCryptoAnomaly = ChkRuleCryptoAlert.IsChecked == true;
+        _settings.RuleAutoThermalAlert = ChkRuleThermalAlert.IsChecked == true;
+        _settings.RuleMandatoryBackupBeforeChange = ChkRuleMandatoryBackup.IsChecked == true;
+        _settings.RuleEnforceHttpsSha256Defender = ChkRuleHttpsSha256.IsChecked == true;
+        _settings.DoNotDisturbMode = ChkGlobalDnd.IsChecked == true;
+
         _settings.AutoMonitorEnabled = ChkAutoMonitor.IsChecked == true;
         _settings.MinimizeToTray = ChkMinimizeTray.IsChecked == true;
         _settings.NotifyOnUpdates = ChkNotifications.IsChecked == true;
         _settings.NotifyOnlyCritical = ChkNotifyOnlyCritical.IsChecked == true;
-        _settings.WhqlOnlyMode = ChkWhqlOnly.IsChecked == true;
-        _settings.AutoBackupBeforeInstall = ChkAutoBackupBeforeInstall.IsChecked == true;
+        _settings.WhqlOnlyMode = ChkWhqlOnly.IsChecked == true || _settings.RuleBlockUnsignedDrivers;
+        _settings.AutoBackupBeforeInstall = ChkAutoBackupBeforeInstall.IsChecked == true || _settings.RuleMandatoryBackupBeforeChange;
         _settings.IncludeAppUpdates = ChkIncludeApps.IsChecked == true;
         _settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
+
+        ChkWhqlOnly.IsChecked = _settings.WhqlOnlyMode;
+        ChkAutoBackupBeforeInstall.IsChecked = _settings.AutoBackupBeforeInstall;
+        if (DriversWhqlBadge != null)
+            DriversWhqlBadge.Text = _settings.WhqlOnlyMode ? "WHQL Zorunlu ✓" : "Dijital İmzalı ✓";
 
         _toolsService.SetStartWithWindows(_settings.StartWithWindows);
         ApplyCurrentThemeAndRefresh();
@@ -2743,10 +2798,501 @@ public partial class MainWindow : Window
 
         _settingsService.Save(_settings);
         ConfigureMonitorTimer();
-        _audit.Log("Ayarlar", "İzleme, WHQL ve bildirim politikası kaydedildi", "Başarılı",
-            $"Otomatik İzleme: {_settings.AutoMonitorEnabled}, Sıklık: {_settings.CheckIntervalMinutes} dk, WHQL: {_settings.WhqlOnlyMode}");
+        RebuildCriticalAlerts();
+        _audit.Log("Güvenlik Kuralları", "Otomatik güvenlik kuralları ve izleme politikası kaydedildi", "Başarılı",
+            $"WHQL Engel: {_settings.RuleBlockUnsignedDrivers}, Kripto Uyarı: {_settings.RuleAutoAlertCryptoAnomaly}, Zorunlu Yedek: {_settings.RuleMandatoryBackupBeforeChange}, DND: {_settings.DoNotDisturbMode}");
 
-        ShowToast("Ayarlar Kaydedildi", "Sürekli izleme ve güvenlik politikaları güncellendi.", "success");
+        ShowToast("Kurallar & Ayarlar Kaydedildi", "Otomatik güvenlik kuralları anında devreye alındı.", "success");
+    }
+
+    // =========================================================================
+    // GLOBAL DND, CRITICAL ALERT CENTER, S.M.A.R.T./THERMAL, LEFTOVERS, REGISTRY & WIZARD
+    // =========================================================================
+
+    private void GlobalDndToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.DoNotDisturbMode = ChkGlobalDnd.IsChecked == true;
+        _settingsService.Save(_settings);
+        RebuildCriticalAlerts();
+        _audit.Log("Rahatsız Etme", _settings.DoNotDisturbMode ? "Rahatsız Etme Modu etkinleştirildi (arka plan bildirimleri sessiz)" : "Rahatsız Etme Modu kapatıldı", "Bilgi");
+        ShowToast(_settings.DoNotDisturbMode ? "Rahatsız Etme Aktif" : "Bildirimler Açık",
+            _settings.DoNotDisturbMode ? "Oyun/çalışma sırasında arka plan bildirim pencereleri sessize alındı." : "Standart güvenlik ve güncelleme bildirimleri aktif.",
+            "info");
+    }
+
+    private void ToggleAlertDrawer_Click(object sender, RoutedEventArgs e)
+    {
+        RebuildCriticalAlerts();
+        AlertDrawerOverlay.Visibility = AlertDrawerOverlay.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void ClearAlerts_Click(object sender, RoutedEventArgs e)
+    {
+        _criticalAlerts.Clear();
+        UpdateGlobalAlertBadgeUi();
+        AlertDrawerEmptyText.Visibility = Visibility.Visible;
+    }
+
+    private void AlertItemNavigate_Click(object sender, RoutedEventArgs e)
+    {
+        AlertDrawerOverlay.Visibility = Visibility.Collapsed;
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string navTag)
+            SetActiveNav(navTag);
+    }
+
+    private void InspectSuspiciousFromDash_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveNav(_cryptoAnomalies.Count > 0 ? "System" : "Processes");
+    }
+
+    private void UpdateDashThermalAndSmartCard()
+    {
+        if (DashCpuTempBadge == null) return;
+        var o = _currentOverview;
+
+        DashCpuTempBadge.Text = o.CpuThermalZoneTempC.HasValue
+            ? $"CPU: {o.CpuThermalZoneTempC.Value}°C (%{o.CpuLoadPercent})"
+            : $"CPU Yük: %{o.CpuLoadPercent}";
+
+        DashGpuTempBadge.Text = _lastGpuTempC.HasValue
+            ? $"GPU: {_lastGpuTempC.Value}°C"
+            : (o.Gpus.Count > 0 ? "GPU: Normal / Uyku" : "GPU: Dahili");
+        DashGpuTempBadge.Foreground = (_lastGpuTempC ?? 45) >= _settings.ThermalAlertThresholdC
+            ? ResBrush("AccentRed")
+            : ResBrush("AccentGreen");
+
+        var maxDiskTemp = o.SmartDrives.Where(d => d.TemperatureC.HasValue).Select(d => d.TemperatureC!.Value).DefaultIfEmpty(0).Max();
+        var minLife = o.SmartDrives.Select(d => d.RemainingLifePercent).DefaultIfEmpty(100).Min();
+        DashDiskTempBadge.Text = maxDiskTemp > 0
+            ? $"Disk: {maxDiskTemp}°C · Ömür %{minLife}"
+            : $"S.M.A.R.T. Ömür: %{minLife}";
+        DashDiskTempBadge.Foreground = (maxDiskTemp >= 68 || minLife < 80) ? ResBrush("AccentAmber") : ResBrush("AccentGreen");
+
+        var totalErrors = o.SmartDrives.Sum(d => d.ReadWriteErrors);
+        DashSmartThermalSummaryText.Text =
+            $"{o.SmartDrives.Count} fiziksel disk S.M.A.R.T. ile izleniyor — En düşük kalan ömür: %{minLife}  •  Okuma/Yazma hatası: {totalErrors}  •  Termal Eşik: {_settings.ThermalAlertThresholdC}°C";
+
+        if (SysThermalHeaderBadge != null)
+        {
+            SysThermalHeaderBadge.Text = _lastGpuTempC.HasValue
+                ? $"GPU {_lastGpuTempC.Value}°C  •  Disk {(maxDiskTemp > 0 ? $"{maxDiskTemp}°C" : "Serin")}"
+                : $"Disk {(maxDiskTemp > 0 ? $"{maxDiskTemp}°C" : "Serin")}  •  Termal Normal";
+        }
+    }
+
+    private async Task RefreshCryptoAnomaliesAndThermalUiAsync()
+    {
+        var procs = await _processMonitor.SampleProcessesAsync("Anomaly", "");
+        _cryptoAnomalies = procs.Where(p => p.IsCryptoOrAnomaly).ToList();
+        CryptoAnomaliesGrid.ItemsSource = _cryptoAnomalies;
+
+        if (_cryptoAnomalies.Count > 0)
+        {
+            var top = _cryptoAnomalies[0];
+            CryptoAnomalySummaryText.Text = $"DİKKAT: {_cryptoAnomalies.Count} anormal/şüpheli süreç tespit edildi! ({top.ProcessName} — {top.AnomalyReason})";
+            CryptoAnomalySummaryText.Foreground = ResBrush("AccentRed");
+
+            DashSuspiciousProcessStrip.Background = ResBrush("WarnBannerBg");
+            DashSuspiciousProcessStrip.BorderBrush = ResBrush("AccentRed");
+            DashSuspiciousIcon.Text = "\uE7BA";
+            DashSuspiciousIcon.Foreground = ResBrush("AccentRed");
+            DashSuspiciousText.Text = $"ŞÜPHELİ SÜREÇ / ANORMAL KAYNAK UYARISI: {top.ProcessName} (PID {top.ProcessId}) — {top.AnomalyReason}";
+            DashSuspiciousText.Foreground = ResBrush("WarnBannerText");
+            DashSuspiciousActionBtn.Content = "Hemen Durdur / İncele →";
+        }
+        else
+        {
+            CryptoAnomalySummaryText.Text = "Gizli kripto madenci imzası veya penceresiz yüksek CPU/GPU tüketen süreç bulunmadı.";
+            CryptoAnomalySummaryText.Foreground = ResBrush("AccentGreen");
+
+            DashSuspiciousProcessStrip.Background = ResBrush("TrustBannerBg");
+            DashSuspiciousProcessStrip.BorderBrush = ResBrush("TrustBannerBorder");
+            DashSuspiciousIcon.Text = "\uEA18";
+            DashSuspiciousIcon.Foreground = ResBrush("TrustBannerText");
+            DashSuspiciousText.Text = "Şüpheli Süreç & Kripto Kalkanı Aktif — Gizli yüksek CPU/GPU tüketen veya imzasız anormal süreç tespit edilmedi.";
+            DashSuspiciousText.Foreground = ResBrush("TrustBannerText");
+            DashSuspiciousActionBtn.Content = "Canlı Süreçleri İncele →";
+        }
+
+        UpdateDashThermalAndSmartCard();
+        RebuildCriticalAlerts();
+    }
+
+    private void RebuildCriticalAlerts()
+    {
+        _criticalAlerts.Clear();
+
+        if (_settings.RuleAutoAlertCryptoAnomaly)
+        {
+            foreach (var anom in _cryptoAnomalies.Take(5))
+            {
+                _criticalAlerts.Add(new CriticalAlertItem
+                {
+                    Severity = "Kritik",
+                    Category = "Kripto / Kaynak",
+                    Title = $"Anormal Süreç: {anom.ProcessName} (PID {anom.ProcessId})",
+                    Detail = $"{anom.AnomalyReason} — RAM: {anom.RamText}, CPU: {anom.CpuText}",
+                    TargetNavPage = "System",
+                    RelatedPid = anom.ProcessId
+                });
+            }
+        }
+
+        foreach (var f in _lastSecurityReport.Findings.Take(6))
+        {
+            _criticalAlerts.Add(new CriticalAlertItem
+            {
+                Severity = f.Severity,
+                Category = f.Category,
+                Title = $"Güvenlik Kalkanı: {f.Target}",
+                Detail = f.Description,
+                TargetNavPage = "Security",
+                RelatedPid = f.ProcessId
+            });
+        }
+
+        if (_settings.RuleAutoThermalAlert)
+        {
+            if (_lastGpuTempC.HasValue && _lastGpuTempC.Value >= _settings.ThermalAlertThresholdC)
+            {
+                _criticalAlerts.Add(new CriticalAlertItem
+                {
+                    Severity = "Kritik",
+                    Category = "Sıcaklık",
+                    Title = $"Yüksek GPU Sıcaklığı ({_lastGpuTempC.Value}°C)",
+                    Detail = $"Belirlenen güvenli termal eşik ({_settings.ThermalAlertThresholdC}°C) aşıldı.",
+                    TargetNavPage = "System"
+                });
+            }
+
+            foreach (var sd in _currentOverview.SmartDrives.Where(d => (d.TemperatureC ?? 0) >= 68 || d.RemainingLifePercent < 75))
+            {
+                _criticalAlerts.Add(new CriticalAlertItem
+                {
+                    Severity = "Uyarı",
+                    Category = "S.M.A.R.T.",
+                    Title = $"Disk S.M.A.R.T. Uyarısı: {sd.DriveName}",
+                    Detail = $"Kalan Ömür: %{sd.RemainingLifePercent}, Sıcaklık: {sd.TemperatureDisplay}, Hata: {sd.ErrorsDisplay}",
+                    TargetNavPage = "System"
+                });
+            }
+        }
+
+        foreach (var errDrv in _allInstalledDrivers.Where(d => d.ErrorCode != 0).Take(4))
+        {
+            _criticalAlerts.Add(new CriticalAlertItem
+            {
+                Severity = "Uyarı",
+                Category = "Sürücü Hatası",
+                Title = $"Hatalı Aygıt Sürücüsü: {errDrv.DeviceName}",
+                Detail = $"PnP Hata Kodu {errDrv.ErrorCode} ({errDrv.VenDevCode}) — Yardım & Ayarlar asistanından onarabilirsiniz.",
+                TargetNavPage = "Settings"
+            });
+        }
+
+        UpdateGlobalAlertBadgeUi();
+    }
+
+    private void UpdateGlobalAlertBadgeUi()
+    {
+        if (GlobalAlertCountText == null) return;
+        int count = _criticalAlerts.Count;
+        GlobalAlertCountText.Text = count.ToString();
+        AlertDrawerEmptyText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (count > 0)
+        {
+            GlobalAlertBadge.Background = ResBrush("AccentRed");
+            GlobalAlertBadge.BorderBrush = ResBrush("AccentRed");
+            GlobalAlertCountText.Foreground = System.Windows.Media.Brushes.White;
+            TitleShieldDot.Fill = ResBrush("AccentAmber");
+            TitleShieldStatusText.Text = _settings.DoNotDisturbMode
+                ? $"Rahatsız Etme · {count} Uyarı"
+                : $"Kritik Uyarı · {count} Bildirim";
+        }
+        else
+        {
+            GlobalAlertBadge.Background = ResBrush("TrustBannerBg");
+            GlobalAlertBadge.BorderBrush = ResBrush("TrustBannerBorder");
+            GlobalAlertCountText.Foreground = ResBrush("TrustBannerText");
+            TitleShieldDot.Fill = ResBrush("AccentGreen");
+            TitleShieldStatusText.Text = _settings.DoNotDisturbMode
+                ? "Rahatsız Etme Modu · 0 Tehdit"
+                : "Sistem Korunuyor · 0 Tehdit";
+        }
+    }
+
+    private async void ScanCryptoAnomalies_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshCryptoAnomaliesAndThermalUiAsync();
+        ShowToast("Kripto & Kaynak Taraması",
+            _cryptoAnomalies.Count == 0 ? "Şüpheli kripto madenci veya anormal yük tespit edilmedi." : $"{_cryptoAnomalies.Count} anormal süreç tespit edildi!",
+            _cryptoAnomalies.Count == 0 ? "success" : "danger");
+    }
+
+    private async void StopSelectedAnomalyProcess_Click(object sender, RoutedEventArgs e)
+    {
+        var target = CryptoAnomaliesGrid.SelectedItem as ProcessUsageItem ?? _cryptoAnomalies.FirstOrDefault();
+        if (target == null)
+        {
+            ShowToast("Anormal Süreç Yok", "Sonlandırılacak şüpheli/anormal bir süreç bulunmuyor.", "info");
+            return;
+        }
+
+        var confirmed = await ShowGlassConfirmAsync(
+            "Anormal / Kripto Şüpheli Süreci Durdur",
+            $"'{target.ProcessName}' (PID: {target.ProcessId}) sürecini hemen durdurmak istiyor musunuz?",
+            confirmText: "Süreci Sonlandır",
+            monoDetails: $"Neden: {target.AnomalyReason}\nCPU: {target.CpuText}  |  RAM: {target.RamText}\nYol: {target.ExecutablePath}",
+            isDanger: true);
+
+        if (!confirmed) return;
+
+        var (ok, msg) = _processMonitor.CloseProcessSafely(target);
+        ShowToast(ok ? "Anormal Süreç Durduruldu" : "Kapatılamadı", msg, ok ? "success" : "warn");
+        await RefreshCryptoAnomaliesAndThermalUiAsync();
+    }
+
+    private async void ScanDriverLeftovers_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Eski OEM sürücü paketleri ve kurulum sonrası üretici kalıntı klasörleri taranıyor...");
+        if (_allStorePackages.Count == 0)
+        {
+            if (_allInstalledDrivers.Count == 0)
+                _allInstalledDrivers = await _driverService.GetInstalledDriversAsync();
+            _allStorePackages = await _driverService.AnalyzeDriverStoreAsync(_allInstalledDrivers);
+        }
+        _driverLeftovers = await _toolsService.ScanDriverLeftoversAsync(_allStorePackages);
+        DriverLeftoversGrid.ItemsSource = _driverLeftovers;
+        var mb = _driverLeftovers.Sum(x => x.SizeMb);
+        LeftoversSummaryText.Text = $"Toplam {_driverLeftovers.Count} temizlenebilir sürücü kalıntısı bulundu (~{mb:F1} MB kurulum önbelleği).";
+        AppendToolsConsole(LeftoversSummaryText.Text);
+        SetBusy(false, LeftoversSummaryText.Text);
+        ShowToast("Kalıntı Taraması Tamamlandı", LeftoversSummaryText.Text, "info");
+    }
+
+    private async void CleanDriverLeftovers_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        var selected = _driverLeftovers.Where(x => x.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast("Kalıntı Seçilmedi", "Temizlemek için önce 'Kalıntıları Tara' düğmesine basıp öğe seçin.", "warn");
+            return;
+        }
+
+        if (selected.Any(x => !x.IsDirectoryCache) && !SafeCommandRunner.IsAdministrator())
+        {
+            await PromptElevationAsync("OEM sürücü deposu kalıntılarını yedekleyip kaldırmak için Yönetici izni gerekir.");
+            return;
+        }
+
+        var confirmed = await ShowGlassConfirmAsync(
+            $"Sürücü Kalıntısı Temizliği ({selected.Count} Öğe)",
+            "Seçilen üretici kurulum önbellekleri ve eski OEM sürücü kopyaları (önce Yedekleme Kasasına yedeklenerek) güvenle temizlenecek.",
+            confirmText: "Yedekle ve Temizle",
+            monoDetails: string.Join("\n", selected.Take(10).Select(x => $"• [{x.Category}] {x.Name} ({x.SizeDisplay})")));
+        if (!confirmed) return;
+
+        SetBusy(true, "Sürücü kalıntıları yedeklenerek temizleniyor...");
+        var (_, _, summary) = await _toolsService.CleanDriverLeftoversAsync(selected, _vaultService);
+        LoadBackupsIntoUi();
+        _allStorePackages = await _driverService.AnalyzeDriverStoreAsync(_allInstalledDrivers);
+        _driverLeftovers = await _toolsService.ScanDriverLeftoversAsync(_allStorePackages);
+        DriverLeftoversGrid.ItemsSource = _driverLeftovers;
+        LeftoversSummaryText.Text = summary;
+        AppendToolsConsole(summary);
+        SetBusy(false, summary);
+        ShowToast("Sürücü Kalıntıları Temizlendi", summary, "success");
+    }
+
+    private async void ScanRegistryIssues_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        SetBusy(true, "Kayıt Defteri kırık uygulama ve başlangıç referansları salt-okunur taranıyor...");
+        _registryIssues = await _toolsService.ScanRegistryIssuesAsync();
+        RegistryIssuesGrid.ItemsSource = _registryIssues;
+        RegistrySummaryText.Text = _registryIssues.Count == 0
+            ? "Kayıt Defteriniz temiz — silinmiş dosyalara işaret eden kırık kullanıcı kaydı bulunamadı."
+            : $"{_registryIssues.Count} yetim/kırık kayıt bulundu. Onarım öncesi otomatik .reg yedeği alınır.";
+        AppendToolsConsole(RegistrySummaryText.Text);
+        SetBusy(false, RegistrySummaryText.Text);
+        ShowToast("Kayıt Defteri Taraması", RegistrySummaryText.Text, "success");
+    }
+
+    private async void CleanRegistryIssues_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        var selected = _registryIssues.Where(x => x.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast("Kayıt Seçilmedi", "Onarmak için önce 'Kayıt Defterini Tara' ile kırık kayıtları tarayın.", "warn");
+            return;
+        }
+
+        var confirmed = await ShowGlassConfirmAsync(
+            $"Güvenli Kayıt Defteri Onarımı ({selected.Count} Kayıt)",
+            "İşlemden hemen önce etkilenen anahtarların tam .reg yedeği alınacaktır. Dilediğiniz an tek tıkla geri yükleyebilirsiniz (Rollback).",
+            confirmText: ".reg Yedek Al ve Onar",
+            monoDetails: string.Join("\n", selected.Take(10).Select(x => $"• [{x.IssueType}] {x.BrokenTargetPath}")));
+        if (!confirmed) return;
+
+        SetBusy(true, "Kayıt Defteri .reg yedeği alınıyor ve kırık kayıtlar temizleniyor...");
+        var (ok, _, _, msg) = await _toolsService.BackupAndCleanRegistryIssuesAsync(selected);
+        _registryIssues = await _toolsService.ScanRegistryIssuesAsync();
+        RegistryIssuesGrid.ItemsSource = _registryIssues;
+        RegistrySummaryText.Text = msg;
+        AppendToolsConsole(msg);
+        SetBusy(false, msg);
+        ShowToast("Kayıt Defteri Onarıldı", msg, ok ? "success" : "warn");
+    }
+
+    private async void RollbackRegistry_Click(object sender, RoutedEventArgs e)
+    {
+        var latest = _toolsService.GetLatestRegistryBackupPath();
+        if (string.IsNullOrWhiteSpace(latest))
+        {
+            ShowToast("Yedek Bulunamadı", "Henüz alınmış bir Kayıt Defteri (.reg) yedeği bulunmuyor.", "info");
+            return;
+        }
+
+        var confirmed = await ShowGlassConfirmAsync(
+            "Kayıt Defteri Rollback (.reg Geri Yükleme)",
+            "Son alınan Kayıt Defteri yedeği sisteme geri aktarılacak. Onaylıyor musunuz?",
+            confirmText: "Yedeği Geri Yükle",
+            monoDetails: latest);
+        if (!confirmed) return;
+
+        var (ok, msg) = await _toolsService.RestoreLatestRegistryBackupAsync();
+        AppendToolsConsole(msg);
+        ShowToast("Kayıt Defteri Rollback", msg, ok ? "success" : "warn");
+    }
+
+    // --- STEP-BY-STEP TROUBLESHOOTING WIZARD ---
+
+    private async void DiagnoseAllScenarios_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var sc in _troubleshootScenarios)
+            await DiagnoseSingleScenarioAsync(sc);
+        ShowToast("Sorun Giderme Asistanı", "4 temel sistem senaryosu adım adım teşhis edildi.", "success");
+    }
+
+    private async void RunScenarioDiagnose_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string id)
+        {
+            var sc = _troubleshootScenarios.FirstOrDefault(x => x.Id == id);
+            if (sc != null) await DiagnoseSingleScenarioAsync(sc);
+        }
+    }
+
+    private async Task DiagnoseSingleScenarioAsync(TroubleshootScenario sc)
+    {
+        sc.StatusBadge = "Taranıyor...";
+        switch (sc.Id)
+        {
+            case "audio":
+            {
+                var svc = await SafeCommandRunner.RunPowerShellAsync("(Get-Service Audiosrv).Status", 8000);
+                var svcRunning = svc.StandardOutput.Contains("Running", StringComparison.OrdinalIgnoreCase);
+                var errAud = _allInstalledDrivers.Where(d =>
+                    (d.HardwareDomain.Contains("Ses") || d.DeviceClass.Contains("MEDIA", StringComparison.OrdinalIgnoreCase)) &&
+                    d.ErrorCode != 0).ToList();
+
+                sc.StatusBadge = (!svcRunning || errAud.Count > 0) ? "Sorun Bulundu" : "Sağlıklı ✓";
+                sc.LiveResult =
+                    $"[Adım 1] Windows Audio Servisi: {(svcRunning ? "Çalışıyor (OK)" : "DURMUŞ!")}\n" +
+                    $"[Adım 2] Algılanan Ses Aygıtı: {_currentOverview.AudioDevices.Count} adet, Sürücü Hatası: {errAud.Count}\n" +
+                    $"[Adım 3] Öneri: {(!svcRunning || errAud.Count > 0 ? "'Ses Servisini & Aygıtı Onar' ile servisi yeniden başlatın." : "Ses alt sistemi ve WHQL sürücüler sağlıklı.")}";
+                break;
+            }
+            case "network":
+            {
+                var activeNics = _currentOverview.NetworkAdapters.Count(n => n.Status == "Bağlı");
+                var pingRes = await _toolsService.TestNetworkPingAsync();
+                bool hasIssue = activeNics == 0 || pingRes.Contains("Erişilemedi");
+                sc.StatusBadge = hasIssue ? "Uyarı" : "Sağlıklı ✓";
+                sc.LiveResult =
+                    $"[Adım 1] Aktif Ağ Bağdaştırıcısı: {activeNics} bağlı aygıt\n" +
+                    $"[Adım 2] Canlı DNS Gecikmesi: {pingRes}\n" +
+                    $"[Adım 3] Öneri: {(hasIssue ? "DNS önbelleğini sıfırlayın veya Yedek Kasasından Çevrimdışı Ağ Paketini kurun." : "Ağ bağlantısı ve DNS çözümleme kararlı.")}";
+                break;
+            }
+            case "fps_thermal":
+            {
+                var missingRuntimes = _gameRuntimes.Count(r => !r.IsInstalled);
+                var gpuNote = _lastGpuTempC.HasValue ? $"{_lastGpuTempC.Value}°C" : "Normal";
+                var isHighPerf = _activePowerMode == PowerModeType.HighPerformance;
+                bool needsTune = missingRuntimes > 0 || !isHighPerf || _cryptoAnomalies.Count > 0 || (_lastGpuTempC ?? 50) >= 82;
+                sc.StatusBadge = needsTune ? "İyileştirilebilir" : "Optimum ✓";
+                sc.LiveResult =
+                    $"[Adım 1] GPU Isısı: {gpuNote} · Anormal Arka Plan Yükü: {_cryptoAnomalies.Count}\n" +
+                    $"[Adım 2] Eksik Oyun Kütüphanesi (DX/VC++/.NET): {missingRuntimes} adet\n" +
+                    $"[Adım 3] Güç Planı: {(_activePowerMode == PowerModeType.HighPerformance ? "Yüksek Performans" : "Dengeli/Tasarruf (FPS için Yüksek Performans önerilir)")}";
+                break;
+            }
+            case "bsod_rollback":
+            {
+                var errDrvs = _allInstalledDrivers.Where(d => d.ErrorCode != 0).ToList();
+                var unsignedDrvs = _allInstalledDrivers.Count(d => !d.IsSigned);
+                sc.StatusBadge = errDrvs.Count > 0 ? $"{errDrvs.Count} Hata Kodu" : "Kararlı ✓";
+                sc.LiveResult =
+                    $"[Adım 1] PnP Hata Kodu Veren Sürücü: {errDrvs.Count} adet · İmzasız Sürücü: {unsignedDrvs}\n" +
+                    $"[Adım 2] Kasadaki Rollback Yedeği: {_backups.Count} paket hazır\n" +
+                    $"[Adım 3] {(errDrvs.Count > 0 ? $"Hatalı aygıt: {errDrvs[0].DeviceName} (Kod {errDrvs[0].ErrorCode}) -> Rollback önerilir." : "Tüm çekirdek ve PnP sürücüler hata kodu vermeden çalışıyor.")}";
+                break;
+            }
+        }
+    }
+
+    private async void RunScenarioAutoFix_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not string id) return;
+        var sc = _troubleshootScenarios.FirstOrDefault(x => x.Id == id);
+        if (sc == null) return;
+
+        switch (id)
+        {
+            case "audio":
+                if (SafeCommandRunner.IsAdministrator())
+                {
+                    await SafeCommandRunner.RunPowerShellAsync("Restart-Service Audiosrv -Force; pnputil /scan-devices", 20000);
+                    sc.StatusBadge = "Onarıldı ✓";
+                    sc.LiveResult = "Windows Audio (Audiosrv) servisi yeniden başlatıldı ve tak-çalıştır ses donanımları yeniden tarandı.";
+                    ShowToast("Ses Alt Sistemi Onarıldı", sc.LiveResult, "success");
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo { FileName = "msdt.exe", Arguments = "-id AudioPlaybackDiagnostic", UseShellExecute = true });
+                    ShowToast("Ses Sorun Giderici", "Windows resmi ses tanılama aracı başlatıldı.", "info");
+                }
+                break;
+
+            case "network":
+                var (_, dnsMsg) = await _toolsService.FlushDnsAsync();
+                var pingAfter = await _toolsService.TestNetworkPingAsync();
+                sc.StatusBadge = "Onarıldı ✓";
+                sc.LiveResult = $"{dnsMsg}\nGüncel Ping: {pingAfter}";
+                ShowToast("Ağ & DNS Onarıldı", dnsMsg, "success");
+                break;
+
+            case "fps_thermal":
+                await _optimizerService.SetPowerModeAsync(PowerModeType.HighPerformance);
+                await RefreshPowerPlansAsync();
+                var turboRes = await _processMonitor.CloseUnnecessaryWindowsAppsAsync();
+                sc.StatusBadge = "Optimize Edildi ✓";
+                sc.LiveResult = $"Yüksek Performans güç planı etkinleştirildi.\n{turboRes.Message}";
+                ShowToast("Oyun & FPS Optimizasyonu", turboRes.Message, "success");
+                break;
+
+            case "bsod_rollback":
+                SetActiveNav("Vault");
+                ShowToast("Rollback Kasası Açıldı", "Sorunlu sürücüyü seçip 'Geri Yükle' veya 'Sistem Geri Yükleme' ile eski kararlı sürüme dönebilirsiniz.", "info");
+                break;
+        }
     }
 
     private async Task CheckForAppUpdateAsync(bool manual)
@@ -2826,6 +3372,10 @@ public partial class MainWindow : Window
 
         var wpPreview = ThemeService.ApplyTheme(this, _settings.ThemeId, _settings.TitleBarStyle);
         WallpaperColorPreviewDot.Fill = new SolidColorBrush(wpPreview);
+        var activePalette = ThemeService.GetTheme(_settings.ThemeId);
+        if (ActiveThemeHeaderBadge != null)
+            ActiveThemeHeaderBadge.Text = $"Aktif: {activePalette.DisplayName} ({activePalette.CategoryBoard})";
+
         SetActiveNav(_activePage);
         UpdatePrivilegeBadge();
         HighlightFilterPills();
@@ -2882,6 +3432,73 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ApplyThemeCatalogFilter()
+    {
+        if (ThemesCatalogControl == null) return;
+        foreach (var cat in ThemeService.Categories)
+            cat.IsSelected = cat.Id.Equals(_selectedThemeCategory, StringComparison.OrdinalIgnoreCase);
+
+        var activeCat = ThemeService.Categories.FirstOrDefault(c => c.IsSelected) ?? ThemeService.Categories[0];
+        if (SelectedCategoryBoardText != null) SelectedCategoryBoardText.Text = activeCat.Board;
+        if (SelectedCategoryDescText != null) SelectedCategoryDescText.Text = $"{activeCat.Title} — {activeCat.Description}";
+
+        var q = ThemeSearchBox?.Text?.Trim() ?? "";
+        IEnumerable<AppThemePalette> seq = ThemeService.Themes;
+
+        if (_selectedThemeCategory.Equals("all-dark", StringComparison.OrdinalIgnoreCase))
+            seq = seq.Where(t => !t.IsLight);
+        else if (_selectedThemeCategory.Equals("all-light", StringComparison.OrdinalIgnoreCase))
+            seq = seq.Where(t => t.IsLight);
+        else if (!_selectedThemeCategory.Equals("all", StringComparison.OrdinalIgnoreCase))
+            seq = seq.Where(t => t.CategoryId.Equals(_selectedThemeCategory, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            seq = seq.Where(t =>
+                t.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                t.CategoryTitle.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                t.Subtitle.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                t.Id.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        ThemesCatalogControl.ItemsSource = seq.ToList();
+    }
+
+    private void ThemeCategoryPill_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string catId)
+        {
+            _selectedThemeCategory = catId;
+            ApplyThemeCatalogFilter();
+        }
+    }
+
+    private void ThemeSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyThemeCatalogFilter();
+
+    private void SwitchToDarkTheme_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ThemeId = ThemeService.DefaultDarkThemeId;
+        _settingsService.Save(_settings);
+        _selectedThemeCategory = "all-dark";
+        ApplyCurrentThemeAndRefresh();
+        ApplyThemeCatalogFilter();
+        var palette = ThemeService.GetTheme(_settings.ThemeId);
+        _audit.Log("Tema", $"Koyu mod etkinleştirildi: {palette.DisplayName}", "Başarılı", palette.Id);
+        ShowToast("Koyu Tema Aktif", $"{palette.DisplayName} ve 10 koyu tema koleksiyonu yüklendi.", "success");
+    }
+
+    private void ResetDefaultTheme_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ThemeId = ThemeService.DefaultThemeId;
+        _settingsService.Save(_settings);
+        _selectedThemeCategory = "all-light";
+        ApplyCurrentThemeAndRefresh();
+        ApplyThemeCatalogFilter();
+        var palette = ThemeService.GetTheme(_settings.ThemeId);
+        _audit.Log("Tema", $"Varsayılan açık tema yüklendi: {palette.DisplayName}", "Başarılı", palette.Id);
+        ShowToast("Açık Tema Aktif", $"{palette.DisplayName} (60–30–10 WCAG AA) uygulandı.", "success");
+    }
+
     private void ThemeSwatch_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string themeId)
@@ -2890,10 +3507,10 @@ public partial class MainWindow : Window
             _settingsService.Save(_settings);
             ApplyCurrentThemeAndRefresh();
             var palette = ThemeService.GetTheme(_settings.ThemeId);
-            HeaderStatusText.Text = $"Tema uygulandı: {palette.DisplayName} ({palette.Group})";
+            HeaderStatusText.Text = $"Tema uygulandı: {palette.DisplayName} ({palette.CategoryBoard} • {palette.CategoryTitle})";
             _audit.Log("Tema", $"Canlı tema değiştirildi: {palette.DisplayName}", "Başarılı",
-                $"ID: {palette.Id} | Grup: {palette.Group} | Başlık Modu: {_settings.TitleBarStyle}");
-            ShowToast("Tema Uygulandı", $"{palette.DisplayName} ({palette.Group}) canlı olarak etkinleştirildi.", "success");
+                $"ID: {palette.Id} | Kategori: {palette.CategoryBoard} {palette.CategoryTitle}");
+            ShowToast("Tema Uygulandı", $"{palette.DisplayName} ({palette.CategoryTitle}) anında etkinleştirildi.", "success");
         }
     }
 

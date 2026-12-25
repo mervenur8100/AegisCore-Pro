@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Net.NetworkInformation;
+using System.Text;
 using DriverGuard.Models;
 using Microsoft.Win32;
 
@@ -530,4 +531,327 @@ public class MaintenanceToolsService(AuditLogService audit)
         }
         catch { return (false, "-"); }
     }
+
+    // =========================================================================
+    // OPTİMİZASYON & YEDEK: SÜRÜCÜ KALINTISI TEMİZLİĞİ + GÜVENLİ KAYIT DEFTERİ BAKIMI
+    // =========================================================================
+
+    public string RegistryBackupDir
+    {
+        get
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriverGuard", "RegistryBackups");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    public string? GetLatestRegistryBackupPath()
+    {
+        if (!Directory.Exists(RegistryBackupDir)) return null;
+        return Directory.GetFiles(RegistryBackupDir, "*.reg")
+            .OrderByDescending(File.GetCreationTimeUtc)
+            .FirstOrDefault();
+    }
+
+    public async Task<List<DriverLeftoverItem>> ScanDriverLeftoversAsync(
+        IReadOnlyCollection<DriverStorePackage> storePackages,
+        CancellationToken ct = default)
+    {
+        return await Task.Run(() =>
+        {
+            var list = new List<DriverLeftoverItem>();
+
+            // 1. Safe non-system Vendor Driver Unpack Leftover Folders (NVIDIA / AMD / Intel / SwSetup)
+            string[] vendorRoots = [@"C:\NVIDIA", @"C:\AMD", @"C:\Intel", @"C:\SwSetup"];
+            foreach (var root in vendorRoots)
+            {
+                if (ct.IsCancellationRequested) break;
+                if (!Directory.Exists(root)) continue;
+                try
+                {
+                    long bytes = Directory.EnumerateFiles(root, "*", new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true })
+                        .Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } });
+                    if (bytes > 512 * 1024)
+                    {
+                        list.Add(new DriverLeftoverItem
+                        {
+                            Category = "Üretici Kurulum Kalıntısı",
+                            Name = $"{Path.GetFileName(root)} Sürücü Açma Önbelleği",
+                            PathOrInf = root,
+                            SizeMb = Math.Round(bytes / (1024.0 * 1024.0), 1),
+                            IsDirectoryCache = true,
+                            SafetyNote = "Kurulum sonrası diskte kalan geçici açma klasörü (Aktif sürücüyü etkilemez)"
+                        });
+                    }
+                }
+                catch { }
+            }
+
+            // 2. Temp folder vendor installer folders (%TEMP%\NVIDIA*, AMD*, Intel*)
+            try
+            {
+                var tempRoot = Path.GetTempPath();
+                foreach (var dir in Directory.EnumerateDirectories(tempRoot))
+                {
+                    var dn = Path.GetFileName(dir);
+                    if (!dn.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase) &&
+                        !dn.StartsWith("AMD", StringComparison.OrdinalIgnoreCase) &&
+                        !dn.StartsWith("Intel", StringComparison.OrdinalIgnoreCase) &&
+                        !dn.StartsWith("Realtek", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    long bytes = Directory.EnumerateFiles(dir, "*", new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true })
+                        .Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } });
+                    if (bytes > 100 * 1024)
+                    {
+                        list.Add(new DriverLeftoverItem
+                        {
+                            Category = "Geçici Sürücü Paketi",
+                            Name = dn,
+                            PathOrInf = dir,
+                            SizeMb = Math.Round(bytes / (1024.0 * 1024.0), 1),
+                            IsDirectoryCache = true,
+                            SafetyNote = "Kullanıcı %TEMP% sürücü kurulum kalıntısı"
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            // 3. Superseded / Orphan OEM Driver Store packages
+            foreach (var pkg in storePackages.Where(p => p.IsSafeCandidate))
+            {
+                list.Add(new DriverLeftoverItem
+                {
+                    Category = pkg.Usage == DriverPackageUsage.SupersededOld ? "Eski Sürüm OEM Sürücü" : "Yetim OEM Sürücü",
+                    Name = $"{pkg.ProviderName} — {pkg.OriginalName} (v{pkg.DriverVersion})",
+                    PathOrInf = pkg.PublishedName,
+                    SizeMb = 0,
+                    IsDirectoryCache = false,
+                    StorePackageRef = pkg,
+                    SafetyNote = "Silinmeden önce Yedekleme Kasasına otomatik kopyalanır"
+                });
+            }
+
+            audit.Log("Kalıntı Taraması", $"{list.Count} sürücü kalıntısı / eski paket tespit edildi", "Bilgi");
+            return list;
+        }, ct);
+    }
+
+    public async Task<(int cleanedCount, double freedMb, string summary)> CleanDriverLeftoversAsync(
+        IReadOnlyCollection<DriverLeftoverItem> selectedItems,
+        BackupVaultService vault,
+        CancellationToken ct = default)
+    {
+        int cleaned = 0;
+        double freedMb = 0;
+
+        foreach (var item in selectedItems)
+        {
+            if (ct.IsCancellationRequested) break;
+            if (item.IsDirectoryCache)
+            {
+                try
+                {
+                    if (Directory.Exists(item.PathOrInf))
+                    {
+                        Directory.Delete(item.PathOrInf, recursive: true);
+                        cleaned++;
+                        freedMb += item.SizeMb;
+                        audit.Log("Kalıntı Temizliği", $"Üretici kurulum kalıntısı temizlendi: {item.PathOrInf}", "Başarılı", $"{item.SizeMb:F1} MB");
+                    }
+                }
+                catch { }
+            }
+            else if (item.StorePackageRef != null && SafeCommandRunner.IsAdministrator())
+            {
+                var (ok, _) = await vault.BackupAndRemoveOldDriverAsync(item.StorePackageRef, ct);
+                if (ok) cleaned++;
+            }
+        }
+
+        var msg = $"{cleaned}/{selectedItems.Count} sürücü kalıntısı güvenle temizlendi" +
+                  (freedMb > 0 ? $" (~{freedMb:F1} MB disk alanı açıldı)." : ".");
+        return (cleaned, freedMb, msg);
+    }
+
+    public async Task<List<RegistryIssueItem>> ScanRegistryIssuesAsync(CancellationToken ct = default)
+    {
+        return await Task.Run(() =>
+        {
+            var issues = new List<RegistryIssueItem>();
+
+            // Strict safety rule: ONLY inspect non-critical HKCU user application reference caches pointing to deleted local .exe files!
+            (string subKey, string issueLabel)[] safeHkcuTargets =
+            [
+                (@"Software\Microsoft\Windows\CurrentVersion\Run", "Kırık Başlangıç Kaydı"),
+                (@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", "Silinmiş Uygulama Uyumluluk Kaydı"),
+                (@"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", "Yetim Uygulama Kabuk Önbelleği")
+            ];
+
+            foreach (var (subKey, label) in safeHkcuTargets)
+            {
+                if (ct.IsCancellationRequested) break;
+                try
+                {
+                    using var key = Registry.CurrentUser.OpenSubKey(subKey, writable: false);
+                    if (key == null) continue;
+                    foreach (var valName in key.GetValueNames())
+                    {
+                        if (string.IsNullOrWhiteSpace(valName)) continue;
+                        string candidate = subKey.EndsWith("Run", StringComparison.OrdinalIgnoreCase)
+                            ? (key.GetValue(valName)?.ToString() ?? "")
+                            : valName;
+
+                        var exePath = ExtractLocalExePath(candidate);
+                        if (exePath != null && !File.Exists(exePath))
+                        {
+                            issues.Add(new RegistryIssueItem
+                            {
+                                IssueType = label,
+                                RegistrySubKey = $@"HKCU\{subKey}",
+                                ValueName = valName,
+                                BrokenTargetPath = exePath
+                            });
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            audit.Log("Kayıt Defteri Bakımı", $"Salt-okunur kayıt defteri taraması tamamlandı: {issues.Count} yetim/kırık kayıt bulundu", "Bilgi");
+            return issues;
+        }, ct);
+    }
+
+    private static string? ExtractLocalExePath(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = raw.Trim();
+        // Handle MuiCache suffix like C:\Path\App.exe.FriendlyAppName
+        int exeIdx = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeIdx < 3) return null;
+        var trimmed = s[..(exeIdx + 4)].Trim('"').Trim();
+        if (trimmed.Length > 4 && char.IsLetter(trimmed[0]) && trimmed[1] == ':' && trimmed[2] == '\\')
+        {
+            // Never flag Windows system paths
+            if (trimmed.StartsWith(@"C:\Windows", StringComparison.OrdinalIgnoreCase)) return null;
+            return trimmed;
+        }
+        return null;
+    }
+
+    public async Task<(bool success, int cleanedCount, string backupFile, string message)> BackupAndCleanRegistryIssuesAsync(
+        IReadOnlyCollection<RegistryIssueItem> selectedIssues,
+        CancellationToken ct = default)
+    {
+        if (selectedIssues.Count == 0)
+            return (false, 0, "", "Temizlenecek kayıt seçilmedi.");
+
+        // Mandatory Step 1: Export .reg backup of affected HKCU keys before touching anything!
+        var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        var backupFile = Path.Combine(RegistryBackupDir, $"AegisCore_RegBackup_{stamp}.reg");
+
+        var distinctKeys = selectedIssues.Select(i => i.RegistrySubKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var sbReg = new StringBuilder();
+        sbReg.AppendLine("Windows Registry Editor Version 5.00");
+        sbReg.AppendLine();
+
+        foreach (var fullKey in distinctKeys)
+        {
+            var tempPart = Path.Combine(Path.GetTempPath(), $"reg_part_{Guid.NewGuid():N}.reg");
+            var exp = await SafeCommandRunner.RunProcessAsync("reg.exe", ["export", fullKey, tempPart, "/y"], 15000, ct);
+            if (exp.Success && File.Exists(tempPart))
+            {
+                var lines = await File.ReadAllLinesAsync(tempPart, ct);
+                foreach (var line in lines.Skip(1)) sbReg.AppendLine(line);
+                try { File.Delete(tempPart); } catch { }
+            }
+        }
+        await File.WriteAllTextAsync(backupFile, sbReg.ToString(), Encoding.Unicode, ct);
+
+        // Step 2: Remove only the user-approved orphaned HKCU values
+        int cleaned = 0;
+        foreach (var issue in selectedIssues)
+        {
+            try
+            {
+                var relPath = issue.RegistrySubKey.StartsWith(@"HKCU\", StringComparison.OrdinalIgnoreCase)
+                    ? issue.RegistrySubKey[5..]
+                    : issue.RegistrySubKey;
+                using var key = Registry.CurrentUser.OpenSubKey(relPath, writable: true);
+                if (key != null)
+                {
+                    key.DeleteValue(issue.ValueName, throwOnMissingValue: false);
+                    cleaned++;
+                }
+            }
+            catch { }
+        }
+
+        var msg = $"{cleaned} kırık kayıt temizlendi. Otomatik yedek alındı: {Path.GetFileName(backupFile)}";
+        audit.Log("Kayıt Defteri Bakımı", msg, "Başarılı", backupFile);
+        return (true, cleaned, backupFile, msg);
+    }
+
+    public async Task<(bool success, string message)> RestoreLatestRegistryBackupAsync(CancellationToken ct = default)
+    {
+        var latest = GetLatestRegistryBackupPath();
+        if (string.IsNullOrWhiteSpace(latest) || !File.Exists(latest))
+            return (false, "Henüz alınmış bir Kayıt Defteri (.reg) yedeği bulunmuyor.");
+
+        var cmd = await SafeCommandRunner.RunProcessAsync("reg.exe", ["import", latest], 20000, ct);
+        if (cmd.Success)
+        {
+            var msg = $"Kayıt Defteri yedeği ({Path.GetFileName(latest)}) başarıyla geri yüklendi (Rollback).";
+            audit.Log("Kayıt Defteri Rollback", msg, "Başarılı", latest);
+            return (true, msg);
+        }
+        return (false, $"Kayıt Defteri yedeği geri yüklenemedi: {cmd.StandardError}");
+    }
+
+    // =========================================================================
+    // YARDIM & AYARLAR: ADIM ADIM SORUN GİDERME ASİSTANI
+    // =========================================================================
+
+    public static List<TroubleshootScenario> BuildTroubleshootScenarios() =>
+    [
+        new()
+        {
+            Id = "audio",
+            IconGlyph = "\uE767",
+            Title = "Ses Çıkmıyor / Mikrofon veya Kulaklık Algılanmıyor",
+            Subtitle = "Windows Ses Servisi (Audiosrv), ses uç noktaları ve PnP sürücü hata kodlarını denetler.",
+            StepsPreview = "1. Windows Audio & EndpointBuilder servis kontrolü  →  2. Hatalı/devre dışı ses sürücüsü tespiti  →  3. Ses alt sistemini yenileme",
+            FixButtonText = "Ses Servisini & Aygıtı Onar"
+        },
+        new()
+        {
+            Id = "network",
+            IconGlyph = "\uE839",
+            Title = "İnternet Kopuyor / Yüksek Ping / DNS Çözümleme Sorunu",
+            Subtitle = "Wi-Fi/Ethernet bağdaştırıcı durumunu, DNS çözümleyiciyi ve ağ gecikmesini adım adım test eder.",
+            StepsPreview = "1. Ağ kartı ve sürücü sağlık testi  →  2. Cloudflare/Google DNS ping kontrolü  →  3. DNS önbelleği sıfırlama",
+            FixButtonText = "Ağ & DNS Önbelleğini Onar"
+        },
+        new()
+        {
+            Id = "fps_thermal",
+            IconGlyph = "\uE945",
+            Title = "Oyunlarda FPS Düşüşü / Anlık Takılma & Yüksek Isı",
+            Subtitle = "GPU/Disk sıcaklığını, güç planını, arka plan kripto/bloatware yükünü ve eksik DirectX/VC++ paketlerini inceler.",
+            StepsPreview = "1. Sıcaklık & Kripto/Bloatware kontrolü  →  2. DirectX & Visual C++ kütüphane denetimi  →  3. Yüksek Performans + RAM Rahatlatma",
+            FixButtonText = "Oyun & Performans Onarımı"
+        },
+        new()
+        {
+            Id = "bsod_rollback",
+            IconGlyph = "\uE7BA",
+            Title = "Güncelleme Sonrası Sürücü Çökmesi / Mavi Ekran (Rollback)",
+            Subtitle = "Hata kodu veren (Kod 10/28/43) veya imzasız sürücüleri bulur ve tek tıkla Yedekleme Kasasına döndürür.",
+            StepsPreview = "1. PnP Hata Kodu & WHQL imza kontrolü  →  2. Yedekleme Kasası Rollback kontrolü  →  3. Geri Yükleme Sihirbazı",
+            FixButtonText = "Rollback / Kurtarma Başlat"
+        }
+    ];
 }

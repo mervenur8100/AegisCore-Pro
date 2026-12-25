@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0Release_v73\AegisCore.exe"
+start "" "%~dp0Release_v46_themes\AegisCore.exe"

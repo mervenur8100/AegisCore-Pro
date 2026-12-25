@@ -49,6 +49,8 @@ public class SystemOverview
     public List<HardwareComponentItem> NetworkAdapters { get; set; } = [];
     public List<HardwareComponentItem> AudioDevices { get; set; } = [];
     public List<HardwareHealthItem> HardwareHealthItems { get; set; } = [];
+    public List<SmartDriveInfo> SmartDrives { get; set; } = [];
+    public int? CpuThermalZoneTempC { get; set; }
     public string BatteryStatus { get; set; } = "Masaüstü / Pil Yok";
 
     public DateTime ScannedAt { get; set; } = DateTime.Now;
@@ -62,7 +64,7 @@ public class HardwareHealthItem
     public string HealthLabel => HealthPercent >= 90 ? "Mükemmel" : (HealthPercent >= 70 ? "İyi / Dikkat" : "Riskli");
     public string HealthPercentText => $"%{HealthPercent}";
     public string BadgeText => $"{HealthLabel} %{HealthPercent}";
-    public string BarColor => HealthPercent >= 90 ? "#10B981" : (HealthPercent >= 70 ? "#F59E0B" : "#EF4444");
+    public string BarColor => HealthPercent >= 90 ? "#10B981" : (HealthPercent >= 70 ? "#D97706" : "#DC2626");
     public string Diagnostics { get; set; } = "";
     public string IconGlyph => ComponentType switch
     {
@@ -435,12 +437,133 @@ public class AppSettings
     public bool IncludeAppUpdates { get; set; } = true;
     public bool AutoBackupBeforeDelete { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
-    public string ThemeId { get; set; } = "SoftSlate";
+    public string ThemeId { get; set; } = "nordic-cobalt";
+    public bool LightThemeEngineInitialized { get; set; } = false;
     public bool MatchTitleBarToWallpaper { get; set; } = true;
     public string TitleBarStyle { get; set; } = "WallpaperSoft"; // WallpaperSoft, WallpaperVibrant, ThemeUnified
     public bool WhqlOnlyMode { get; set; } = true;
     public bool AutoBackupBeforeInstall { get; set; } = true;
     public bool NotifyOnlyCritical { get; set; } = false;
+
+    // Global DND & Automatic Security Rules (v7.2)
+    public bool DoNotDisturbMode { get; set; } = false;
+    public bool RuleBlockUnsignedDrivers { get; set; } = true;
+    public bool RuleAutoAlertCryptoAnomaly { get; set; } = true;
+    public bool RuleAutoThermalAlert { get; set; } = true;
+    public int ThermalAlertThresholdC { get; set; } = 82;
+    public bool RuleMandatoryBackupBeforeChange { get; set; } = true;
+    public bool RuleEnforceHttpsSha256Defender { get; set; } = true;
+}
+
+public class SmartDriveInfo
+{
+    public string DriveName { get; set; } = "-";
+    public string MediaType { get; set; } = "SSD";
+    public string BusType { get; set; } = "NVMe";
+    public double CapacityGb { get; set; }
+    public string HealthStatus { get; set; } = "Sağlıklı";
+    public int RemainingLifePercent { get; set; } = 100;
+    public int? TemperatureC { get; set; }
+    public int? PowerOnHours { get; set; }
+    public long ReadWriteErrors { get; set; }
+    public string FirmwareVersion { get; set; } = "-";
+
+    public string CapacityDisplay => CapacityGb > 0 ? $"{CapacityGb:F0} GB" : "-";
+    public string LifeDisplay => $"%{RemainingLifePercent}";
+    public string TemperatureDisplay => TemperatureC.HasValue && TemperatureC.Value > 0 ? $"{TemperatureC.Value}°C" : "Sensör Yok";
+    public string PowerOnDisplay => PowerOnHours.HasValue && PowerOnHours.Value > 0 ? $"{PowerOnHours.Value:N0} saat" : "-";
+    public string ErrorsDisplay => $"{ReadWriteErrors} hata";
+    public string BarColor => RemainingLifePercent >= 90 && (TemperatureC ?? 35) < 70
+        ? "#10B981"
+        : (RemainingLifePercent >= 70 && (TemperatureC ?? 35) < 80 ? "#D97706" : "#DC2626");
+}
+
+public class CriticalAlertItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Severity { get; set; } = "Kritik"; // Kritik, Uyarı
+    public string Category { get; set; } = "Güvenlik";
+    public string Title { get; set; } = "";
+    public string Detail { get; set; } = "";
+    public string TargetNavPage { get; set; } = "Security";
+    public int? RelatedPid { get; set; }
+    public DateTime DetectedAt { get; set; } = DateTime.Now;
+    public string TimeDisplay => DetectedAt.ToString("HH:mm:ss");
+}
+
+public class DriverLeftoverItem : INotifyPropertyChanged
+{
+    private bool _isSelected = true;
+
+    public string Category { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string PathOrInf { get; set; } = "";
+    public double SizeMb { get; set; }
+    public string SafetyNote { get; set; } = "";
+    public DriverStorePackage? StorePackageRef { get; set; }
+    public bool IsDirectoryCache { get; set; }
+
+    public string SizeDisplay => SizeMb >= 0.1 ? $"{SizeMb:F1} MB" : "OEM Paket";
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { if (_isSelected != value) { _isSelected = value; OnPropertyChanged(); } }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public class RegistryIssueItem : INotifyPropertyChanged
+{
+    private bool _isSelected = true;
+
+    public string IssueType { get; set; } = "";
+    public string RegistrySubKey { get; set; } = "";
+    public string ValueName { get; set; } = "";
+    public string BrokenTargetPath { get; set; } = "";
+    public string SafetyNote { get; set; } = ".reg Yedekli Güvenli Temizlik";
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { if (_isSelected != value) { _isSelected = value; OnPropertyChanged(); } }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public class TroubleshootScenario : INotifyPropertyChanged
+{
+    private string _statusBadge = "Hazır";
+    private string _liveResult = "Adım adım canlı sistem teşhisi için 'Teşhis Et' düğmesine basın.";
+
+    public string Id { get; set; } = "";
+    public string IconGlyph { get; set; } = "\uE90F";
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public string StepsPreview { get; set; } = "";
+    public string FixButtonText { get; set; } = "Otomatik Onar";
+
+    public string StatusBadge
+    {
+        get => _statusBadge;
+        set { if (_statusBadge != value) { _statusBadge = value; OnPropertyChanged(); } }
+    }
+
+    public string LiveResult
+    {
+        get => _liveResult;
+        set { if (_liveResult != value) { _liveResult = value; OnPropertyChanged(); } }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 public class IgnoredDriverItem

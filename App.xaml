@@ -5,52 +5,60 @@
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <!-- ======================================================================= -->
-        <!-- AEGISCORE PRO v7.0 — CYBER-GLASS LUXURY DESKTOP OS DESIGN TOKENS        -->
+        <!-- AEGISCORE PRO — 50 LIGHT THEMES 60-30-10 + WCAG AA DESIGN TOKENS        -->
+        <!-- Default Palette: Nordic Cobalt (nordic-cobalt)                          -->
         <!-- ======================================================================= -->
-        <SolidColorBrush x:Key="BgCanvas" Color="#0A101D"/>
-        <SolidColorBrush x:Key="BgSidebar" Color="#DF0B1220"/>
-        <SolidColorBrush x:Key="BgHeader" Color="#E60C1424"/>
-        <SolidColorBrush x:Key="BgTitleBar" Color="#F00C1424"/>
-        <SolidColorBrush x:Key="BgSurface" Color="#CC111A2C"/>
-        <SolidColorBrush x:Key="BgElevated" Color="#D917243B"/>
-        <SolidColorBrush x:Key="BgHover" Color="#D917243B"/>
-        <SolidColorBrush x:Key="BgAccentSubtle" Color="#2E38BDF8"/>
-        <SolidColorBrush x:Key="BorderAccentSubtle" Color="#5538BDF8"/>
-        <SolidColorBrush x:Key="BorderSubtle" Color="#1FFFFFFF"/>
-        <SolidColorBrush x:Key="BorderStrong" Color="#36FFFFFF"/>
+        <SolidColorBrush x:Key="BgCanvas" Color="#F7FAFC"/>
+        <SolidColorBrush x:Key="BgSidebar" Color="#E6EEF6"/>
+        <SolidColorBrush x:Key="BgHeader" Color="#E6EEF6"/>
+        <SolidColorBrush x:Key="BgTitleBar" Color="#E6EEF6"/>
+        <SolidColorBrush x:Key="BgSurface" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="BgModal" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="BgElevated" Color="#E6EEF6"/>
+        <SolidColorBrush x:Key="BgHover" Color="#DCE7F3"/>
+        <SolidColorBrush x:Key="BgAccentSubtle" Color="#E4ECFC"/>
+        <SolidColorBrush x:Key="BorderAccentSubtle" Color="#8BA9EC"/>
+        <SolidColorBrush x:Key="BorderSubtle" Color="#CBD5E1"/>
+        <SolidColorBrush x:Key="BorderStrong" Color="#A6B6C9"/>
 
-        <Color x:Key="HeroStartColor">#14243D</Color>
-        <Color x:Key="HeroEndColor">#0D1628</Color>
+        <Color x:Key="HeroStartColor">#DCE7F5</Color>
+        <Color x:Key="HeroEndColor">#E6EEF6</Color>
 
-        <SolidColorBrush x:Key="TextPrimary" Color="#F1F5F9"/>
-        <SolidColorBrush x:Key="TextSecondary" Color="#94A3B8"/>
-        <SolidColorBrush x:Key="TextMuted" Color="#64748B"/>
+        <SolidColorBrush x:Key="TextPrimary" Color="#0F172A"/>
+        <SolidColorBrush x:Key="TextSecondary" Color="#475569"/>
+        <SolidColorBrush x:Key="TextMuted" Color="#6C7A8C"/>
         <SolidColorBrush x:Key="OnAccentText" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="OnBadgeText" Color="#FFFFFF"/>
 
-        <SolidColorBrush x:Key="AccentBlue" Color="#38BDF8"/>
-        <SolidColorBrush x:Key="AccentCyan" Color="#38BDF8"/>
-        <SolidColorBrush x:Key="AccentSecondaryBrush" Color="#6366F1"/>
+        <SolidColorBrush x:Key="AccentBlue" Color="#1D4ED8"/>
+        <SolidColorBrush x:Key="AccentCyan" Color="#1D4ED8"/>
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="#1E40AF"/>
+        <SolidColorBrush x:Key="AccentBadgeBrush" Color="#3B82F6"/>
+        <SolidColorBrush x:Key="AccentSecondaryBrush" Color="#3B82F6"/>
         <SolidColorBrush x:Key="AccentGreen" Color="#10B981"/>
-        <SolidColorBrush x:Key="AccentAmber" Color="#F59E0B"/>
-        <SolidColorBrush x:Key="AccentRed" Color="#EF4444"/>
-        <SolidColorBrush x:Key="AccentPurple" Color="#A855F7"/>
+        <SolidColorBrush x:Key="AccentAmber" Color="#D97706"/>
+        <SolidColorBrush x:Key="AccentRed" Color="#DC2626"/>
+        <SolidColorBrush x:Key="AccentPurple" Color="#6366F1"/>
 
-        <LinearGradientBrush x:Key="CtaGradientBrush" StartPoint="0,0" EndPoint="1,0.8">
-            <GradientStop Color="#38BDF8" Offset="0"/>
-            <GradientStop Color="#6366F1" Offset="1"/>
+        <LinearGradientBrush x:Key="CtaGradientBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#1D4ED8" Offset="0"/>
+            <GradientStop Color="#1D4ED8" Offset="1"/>
         </LinearGradientBrush>
 
-        <SolidColorBrush x:Key="Aurora1Brush" Color="#0EA5E9"/>
-        <SolidColorBrush x:Key="Aurora2Brush" Color="#4F46E5"/>
-        <SolidColorBrush x:Key="Aurora3Brush" Color="#14B8A6"/>
+        <SolidColorBrush x:Key="Aurora1Brush" Color="#1D4ED8"/>
+        <SolidColorBrush x:Key="Aurora2Brush" Color="#3B82F6"/>
+        <SolidColorBrush x:Key="Aurora3Brush" Color="#E6EEF6"/>
 
-        <SolidColorBrush x:Key="WarnBannerBg" Color="#26F59E0B"/>
-        <SolidColorBrush x:Key="WarnBannerBorder" Color="#66F59E0B"/>
-        <SolidColorBrush x:Key="WarnBannerText" Color="#FDE68A"/>
-        <SolidColorBrush x:Key="TrustBannerBg" Color="#1F10B981"/>
-        <SolidColorBrush x:Key="TrustBannerBorder" Color="#5510B981"/>
-        <SolidColorBrush x:Key="TrustBannerText" Color="#6EE7B7"/>
-        <SolidColorBrush x:Key="ModalScrimBrush" Color="#AA030712"/>
+        <SolidColorBrush x:Key="WarnBannerBg" Color="#FFFBEB"/>
+        <SolidColorBrush x:Key="WarnBannerBorder" Color="#D97706"/>
+        <SolidColorBrush x:Key="WarnBannerText" Color="#92400E"/>
+        <SolidColorBrush x:Key="TrustBannerBg" Color="#ECFDF5"/>
+        <SolidColorBrush x:Key="TrustBannerBorder" Color="#10B981"/>
+        <SolidColorBrush x:Key="TrustBannerText" Color="#065F46"/>
+        <SolidColorBrush x:Key="DangerBannerBg" Color="#FEF2F2"/>
+        <SolidColorBrush x:Key="DangerBannerBorder" Color="#DC2626"/>
+        <SolidColorBrush x:Key="DangerBannerText" Color="#991B1B"/>
+        <SolidColorBrush x:Key="ModalScrimBrush" Color="#660F172A"/>
 
         <!-- Typography Tokens (design-tokens.json) -->
         <FontFamily x:Key="UiFont">Plus Jakarta Sans, Segoe UI Variable Display, Segoe UI, Inter</FontFamily>
@@ -79,7 +87,7 @@
         <!-- Primary Shimmer CTA Gradient Button (10px radius + periodic light sweep targeting FrameworkElement) -->
         <Style TargetType="Button" x:Key="PrimaryButton">
             <Setter Property="Background" Value="{DynamicResource CtaGradientBrush}"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentText}"/>
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -121,7 +129,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Opacity" Value="0.91"/>
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="border" Property="Opacity" Value="0.78"/>
